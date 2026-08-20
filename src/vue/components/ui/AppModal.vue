@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, useId, useTemplateRef, watch } from "vue";
+import { useId } from "vue";
 
-import { useModalStack } from "@/composables/useModalStack.js";
+import { useModalDialog } from "@/composables/useModalDialog.js";
 import AppButton from "./AppButton.vue";
 
 const props = withDefaults(
@@ -15,57 +15,13 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{ close: [] }>();
-const dialog = useTemplateRef<HTMLDialogElement>("dialog");
 const titleId = `modal-title-${useId()}`;
-const modalStack = useModalStack();
-let stackToken: symbol | null = null;
-let restoreFocus: HTMLElement | null = null;
 
 function requestClose(): void {
   emit("close");
 }
 
-function openDialog(): void {
-  const element = dialog.value;
-  if (!element || element.open) return;
-  restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  if (typeof element.showModal === "function") element.showModal();
-  else element.setAttribute("open", "");
-  stackToken = modalStack.register(requestClose);
-  void nextTick(() => element.querySelector<HTMLElement>("[autofocus]")?.focus());
-}
-
-function closeDialog(): void {
-  const element = dialog.value;
-  if (element?.open && typeof element.close === "function") element.close();
-  else element?.removeAttribute("open");
-  if (stackToken) modalStack.unregister(stackToken);
-  stackToken = null;
-  restoreFocus?.focus();
-  restoreFocus = null;
-}
-
-function handleCancel(event: Event): void {
-  event.preventDefault();
-  if (!stackToken || modalStack.isTop(stackToken)) requestClose();
-}
-
-function handleBackdrop(event: MouseEvent): void {
-  if (event.target === event.currentTarget) requestClose();
-}
-
-watch(
-  () => props.open,
-  (open) => {
-    if (open) openDialog();
-    else closeDialog();
-  },
-  { flush: "post" },
-);
-onMounted(() => {
-  if (props.open) openDialog();
-});
-onBeforeUnmount(closeDialog);
+const { dialog, handleBackdrop, handleCancel } = useModalDialog(() => props.open, requestClose);
 </script>
 
 <template>
