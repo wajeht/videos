@@ -1,4 +1,6 @@
-FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS build
+# syntax=docker/dockerfile:1.19
+
+FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS deps
 
 WORKDIR /app
 
@@ -7,14 +9,22 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 
+FROM deps AS production-deps
+RUN npm prune --omit=dev
+
+FROM deps AS server-build
+COPY tsconfig.base.json tsconfig.server.json ./
+COPY --exclude=vue src ./src
+RUN npm run build:server
+
+FROM deps AS client-build
 COPY tsconfig.base.json tsconfig.json tsconfig.server.json tsconfig.server-test.json tsconfig.client.json tsconfig.pwa.json vite.config.ts ./
 COPY src ./src
 COPY public ./public
 ARG APP_VERSION
-RUN npm run build \
-  && npm prune --omit=dev
+RUN npm run build:client
 
 FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS runtime
 
@@ -35,9 +45,10 @@ RUN sed -i 's/Components: main/Components: main contrib non-free non-free-firmwa
   fi \
   && rm -rf /var/lib/apt/lists/*
 
-COPY --from=build /app/package.json /app/package-lock.json ./
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
+COPY --link --from=production-deps /app/package.json /app/package-lock.json ./
+COPY --link --from=production-deps /app/node_modules ./node_modules
+COPY --link --from=server-build /app/dist/server ./dist/server
+COPY --link --from=client-build /app/dist/client ./dist/client
 
 VOLUME ["/data", "/videos"]
 EXPOSE 80
