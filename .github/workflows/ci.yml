@@ -55,7 +55,9 @@ jobs:
           file: ./Dockerfile
           platforms: linux/amd64
           push: false
-          cache-from: type=gha,scope=videos-pr-amd64
+          cache-from: |
+            type=gha,scope=videos-pr-amd64
+            type=gha,scope=videos-release-amd64
           cache-to: type=gha,mode=max,scope=videos-pr-amd64
 
   release:
