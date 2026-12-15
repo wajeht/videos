@@ -94,11 +94,12 @@ describe("useRoutePrefetch", () => {
   it("loads player images as soon as the prefetched detail is available", async () => {
     vi.spyOn(api, "getVideo").mockResolvedValue(videoDetail());
     const requestedImages: Array<{ image: HTMLImageElement; source: string }> = [];
-    vi.spyOn(HTMLImageElement.prototype, "src", "set").mockImplementation(
-      function (this: HTMLImageElement, source) {
-        requestedImages.push({ image: this, source });
-      },
-    );
+    vi.spyOn(HTMLImageElement.prototype, "src", "set").mockImplementation(function (
+      this: HTMLImageElement,
+      source,
+    ) {
+      requestedImages.push({ image: this, source });
+    });
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const app = createApp({});
     app.use(VueQueryPlugin, { queryClient });
