@@ -44,7 +44,7 @@
   "devDependencies": {
     "@hono/cli": "1.0.1",
     "@oxlint/plugins": "1.98.0",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "4.3.5",
     "@types/better-sqlite3": "9.6.0",
     "@types/node": "26.6.12",
