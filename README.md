@@ -71,6 +71,7 @@ Playlist authors and tags are inherited by its videos for display, search, and f
 ## Run with Docker
 
 ```bash
+docker build -t videos:local .
 docker run --rm \
   --publish 80:80 \
   --env SESSION_SECRET="$(openssl rand -hex 32)" \
@@ -84,7 +85,7 @@ docker run --rm \
   --device /dev/dri:/dev/dri \
   --volume videos-data:/data \
   --volume /path/to/videos:/videos:ro \
-  ghcr.io/wajeht/videos:latest
+  videos:local
 ```
 
 Open [localhost](http://localhost), enter `AUTH_SETUP_TOKEN`, and create the shared library password. This saves step 1 immediately; refreshing resumes at step 2, where you create your password-protected admin profile. `/dev/dri` enables Intel Quick Sync when a video stream requires re-encoding; CPU video re-encoding is intentionally disabled.
