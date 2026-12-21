@@ -62,7 +62,7 @@
     "typescript": "npm:typescript-native-bridge@6.0.3-bridge.23.tsgo.7.0.2",
     "vite": "8.4.4",
     "vitest": "5.1.2",
-    "vue-tsc": "3.4.3"
+    "vue-tsc": "3.4.4"
   },
   "overrides": {
     "typescript": "$typescript"
