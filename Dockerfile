@@ -16,7 +16,7 @@ RUN npm prune --omit=dev
 
 FROM deps AS server-build
 COPY tsconfig.base.json tsconfig.server.json ./
-COPY --exclude=vue src ./src
+COPY src ./src
 RUN npm run build:server
 
 FROM deps AS client-build
