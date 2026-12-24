@@ -1,5 +1,5 @@
-DC := docker compose -f docker-compose.dev.yml
-DC_QSV := $(DC) -f docker-compose.dev.qsv.yml
+DC := docker compose
+DC_QSV := $(DC) -f compose.yaml -f compose.qsv.yaml
 EXEC := $(DC) exec videos
 
 .PHONY: help up up-d up-qsv down restart log shell install db-migrate test test-watch \
@@ -84,4 +84,4 @@ check:
 	@$(EXEC) npm run check
 
 clean:
-	@$(DC) down --rmi local --volumes --remove-orphans
+	@$(DC) down --rmi all --volumes --remove-orphans

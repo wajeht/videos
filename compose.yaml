@@ -3,7 +3,7 @@ services:
     container_name: videos-dev
     build:
       context: .
-      dockerfile: Dockerfile.dev
+      target: dev
     ports:
       - "${APP_PORT:-80}:80"
       - "${APP_VUE_PORT:-3000}:3000"
