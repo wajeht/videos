@@ -20,6 +20,7 @@
     "typecheck:client": "vue-tsc -p tsconfig.client.json --noEmit",
     "typecheck:pwa": "tsc -p tsconfig.pwa.json --noEmit",
     "test": "vitest run",
+    "test:pwa:install": "playwright install --with-deps chromium",
     "test:pwa": "npm run build && playwright test",
     "test:watch": "vitest",
     "lint": "oxlint .",
