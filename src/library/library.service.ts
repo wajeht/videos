@@ -3,14 +3,13 @@ import { z } from "zod";
 import type { ThumbnailCache } from "../media/thumbnails.js";
 import type {
   ChapterRow,
-  FilterCountRow,
-  LibraryFacetScope,
   LibraryRepository,
   PlaylistRow,
   PlaylistVideoRow,
   VideoFilters,
   VideoRow,
 } from "./library.repository.js";
+import type { FilterCountRow, LibraryFacetScope } from "./library-catalog.repository.js";
 
 export interface PlaylistVideoDto {
   id: string;

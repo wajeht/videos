@@ -14,7 +14,7 @@ import { playlistParametersSchema, videoParametersSchema } from "../library/libr
 import { conversionPlaylistFilename, hlsDirectory } from "./conversion.js";
 import { resolveContainedPath } from "./path.js";
 import { playlistCoverRelativePath, playlistCoversDirectory } from "./playlist-covers.js";
-import { parseByteRange } from "./range.js";
+import { parseByteRange, type ByteRange } from "./range.js";
 import {
   chapterThumbnailRelativePath,
   thumbnailRelativePath,
@@ -44,9 +44,19 @@ const videoContentTypes = new Map([
   [".mpg", "video/mpeg"],
 ]);
 
-function createFileBody(filename: string, range?: { start: number; end: number }): ReadableStream {
+// Larger reads than Node's 64 KiB default cut the per-chunk overhead of streaming video.
+const videoChunkBytes = 256 * 1024;
+
+function createFileBody(
+  filename: string,
+  options?: { start?: number; end?: number; highWaterMark?: number },
+): ReadableStream {
   // SAFETY: Node and DOM declare the same web ReadableStream runtime with incompatible ambient types.
-  return Readable.toWeb(createReadStream(filename, range)) as ReadableStream;
+  return Readable.toWeb(createReadStream(filename, options)) as ReadableStream;
+}
+
+function createVideoBody(filename: string, range?: ByteRange): ReadableStream {
+  return createFileBody(filename, { ...range, highWaterMark: videoChunkBytes });
 }
 
 function coverContentType(filename: string): string {
@@ -106,11 +116,11 @@ export function createMediaRouter(context: AppContext) {
       const range = parseByteRange(c.req.header("range"), statistics.size);
       if (!range) {
         c.header("Content-Length", String(statistics.size));
-        return c.body(createFileBody(filename));
+        return c.body(createVideoBody(filename));
       }
       c.header("Content-Range", `bytes ${range.start}-${range.end}/${statistics.size}`);
       c.header("Content-Length", String(range.end - range.start + 1));
-      return c.body(createFileBody(filename, range), 206);
+      return c.body(createVideoBody(filename, range), 206);
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       c.header("Content-Range", `bytes */${statistics.size}`);
@@ -212,7 +222,7 @@ export function createMediaRouter(context: AppContext) {
         );
         c.header("Cache-Control", "private, no-store");
         c.header("Content-Length", String(statistics.size));
-        return c.body(createFileBody(file));
+        return c.body(createVideoBody(file));
       } catch (error) {
         if (hasErrorCode(error, "ENOENT")) return c.body(null, 404);
         throw error;

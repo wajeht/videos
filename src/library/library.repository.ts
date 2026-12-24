@@ -1,7 +1,13 @@
 import type { Knex } from "knex";
-import { z } from "zod";
 
-import { matchVideoSearch } from "./video-search.js";
+import { createLibraryCatalog, type LibraryCatalog } from "./library-catalog.js";
+import {
+  authorNamesSql,
+  createLibraryCatalogRepository,
+  orderByLibraryPosition,
+  type FilterCountRow,
+  type LibraryFacetScope,
+} from "./library-catalog.repository.js";
 
 export interface PlaylistRow {
   id: string;
@@ -67,13 +73,6 @@ export interface ChapterRow {
   sort_order: number;
 }
 
-export interface FilterCountRow {
-  name: string;
-  count: number;
-}
-
-export type LibraryFacetScope = "videos" | "playlists";
-
 export interface VideoFilters {
   query?: string;
   author?: string[];
@@ -98,8 +97,8 @@ export interface LibraryRepository {
   ): Promise<VideoSearchPage>;
   countVideos(filters?: VideoFilters): Promise<number>;
   listPlaylists(filters?: VideoFilters): Promise<PlaylistRow[]>;
-  listAuthors(scope?: LibraryFacetScope): Promise<FilterCountRow[]>;
-  listTags(scope?: LibraryFacetScope): Promise<FilterCountRow[]>;
+  listAuthors(scope?: LibraryFacetScope): Promise<readonly FilterCountRow[]>;
+  listTags(scope?: LibraryFacetScope): Promise<readonly FilterCountRow[]>;
   listContinueWatching(): Promise<VideoRow[]>;
   findPlaylist(playlistId: string): Promise<PlaylistRow | undefined>;
   listPlaylistVideos(playlistId: string): Promise<PlaylistVideoRow[]>;
@@ -133,37 +132,21 @@ const videoSelect = [
   "playlist_sections.sort_order as playlist_section_sort_order",
 ];
 
-const stringListSchema = z.array(z.string());
-
-function stringList(value: string | null): string[] {
-  return stringListSchema.parse(JSON.parse(value ?? "[]"));
+function hasVideoFilters({ author, tag }: VideoFilters): boolean {
+  return Boolean(author?.length || tag?.length);
 }
 
-export function createLibraryApiRepository(database: Knex, profileId: string): LibraryRepository {
-  const videoAuthorsJson = database.raw(`
-    COALESCE((
-      SELECT json_group_array(name)
-      FROM (
-        SELECT video_authors.video_id, authors.name
-        FROM video_authors
-        JOIN authors ON authors.id = video_authors.author_id
-        ORDER BY video_authors.video_id, video_authors.sort_order
-      ) AS ordered_video_authors
-      WHERE ordered_video_authors.video_id = videos.id
-    ), '[]') AS authors_json
-  `);
-  const playlistAuthorsJson = database.raw(`
-    COALESCE((
-      SELECT json_group_array(name)
-      FROM (
-        SELECT playlist_authors.playlist_id, authors.name
-        FROM playlist_authors
-        JOIN authors ON authors.id = playlist_authors.author_id
-        ORDER BY playlist_authors.playlist_id, playlist_authors.sort_order
-      ) AS ordered_playlist_authors
-      WHERE ordered_playlist_authors.playlist_id = videos.playlist_id
-    ), '[]') AS playlist_authors_json
-  `);
+export function createLibraryApiRepository(
+  database: Knex,
+  profileId: string,
+  catalog: LibraryCatalog = createLibraryCatalog(createLibraryCatalogRepository(database)),
+): LibraryRepository {
+  const videoAuthorsJson = database.raw(
+    `${authorNamesSql("video_authors", "video_id", "videos.id")} AS authors_json`,
+  );
+  const playlistAuthorsJson = database.raw(
+    `${authorNamesSql("playlist_authors", "playlist_id", "videos.playlist_id")} AS playlist_authors_json`,
+  );
 
   function createVideosQuery() {
     return database<VideoRow>("videos")
@@ -189,21 +172,13 @@ export function createLibraryApiRepository(database: Knex, profileId: string): L
         "playlists.cover_path",
         "playlists.source_provider",
         "playlists.source_url",
-        database.raw(`
-          COALESCE((
-            SELECT json_group_array(name)
-            FROM (
-              SELECT playlist_authors.playlist_id, authors.name
-              FROM playlist_authors
-              JOIN authors ON authors.id = playlist_authors.author_id
-              ORDER BY playlist_authors.playlist_id, playlist_authors.sort_order
-            ) AS ordered_playlist_authors
-            WHERE ordered_playlist_authors.playlist_id = playlists.id
-          ), '[]') AS authors_json
-        `),
-        database.raw("COUNT(DISTINCT videos.id) as video_count"),
         database.raw(
-          "COUNT(DISTINCT CASE WHEN progress.completed = 1 THEN videos.id END) as completed_count",
+          `${authorNamesSql("playlist_authors", "playlist_id", "playlists.id")} AS authors_json`,
+        ),
+        // The progress join matches at most one row per video, so plain counts are exact.
+        database.raw("COUNT(videos.id) as video_count"),
+        database.raw(
+          "COUNT(CASE WHEN progress.completed = 1 THEN videos.id END) as completed_count",
         ),
         database.raw("COALESCE(SUM(videos.duration_seconds), 0) as total_duration"),
         database.raw(
@@ -241,7 +216,7 @@ export function createLibraryApiRepository(database: Knex, profileId: string): L
         `),
       )
       .groupBy("playlists.id")
-      .havingRaw("COUNT(DISTINCT videos.id) > 0");
+      .havingRaw("COUNT(videos.id) > 0");
   }
 
   function applyVideoFilters(
@@ -312,54 +287,37 @@ export function createLibraryApiRepository(database: Knex, profileId: string): L
 
   return {
     async listVideos(filters = {}, pagination) {
-      const queryBuilder = createVideosQuery()
-        .orderByRaw("videos.playlist_id IS NOT NULL")
-        .orderBy("playlists.sort_order")
-        .orderBy("videos.sort_order");
+      const queryBuilder = createVideosQuery();
+      orderByLibraryPosition(queryBuilder);
       applyVideoFilters(queryBuilder, filters);
       if (pagination) queryBuilder.limit(pagination.limit).offset(pagination.offset);
       return queryBuilder;
     },
 
     async searchVideos({ query, ...filters }, pagination) {
-      const queryBuilder = createVideosQuery()
-        .orderByRaw("videos.playlist_id IS NOT NULL")
-        .orderBy("playlists.sort_order")
-        .orderBy("videos.sort_order");
-      applyVideoFilters(queryBuilder, filters);
-      const ranked = (await queryBuilder)
-        .map((video) => ({
-          video,
-          match: matchVideoSearch(
-            {
-              title: video.title,
-              description: video.description,
-              authors: [
-                ...stringList(video.authors_json),
-                ...stringList(video.playlist_authors_json),
-              ],
-              playlistTitle: video.playlist_title,
-              playlistDescription: video.playlist_description,
-              tags: [...stringList(video.tags_json), ...stringList(video.playlist_tags_json)],
-            },
-            query,
-          ),
-        }))
-        .filter((entry) => entry.match !== null)
-        .sort(
-          (left, right) =>
-            left.match!.score - right.match!.score ||
-            left.video.title.localeCompare(right.video.title),
-        );
+      const index = await catalog.searchIndex();
+      let ids = index.search(query);
+      if (ids.length > 0 && hasVideoFilters(filters)) {
+        const filtered = database("videos")
+          .leftJoin("playlists", "playlists.id", "videos.playlist_id")
+          .select<Array<{ id: string }>>("videos.id");
+        applyVideoFilters(filtered, filters);
+        const rows: Array<{ id: string }> = await filtered;
+        const allowed = new Set(rows.map((row) => row.id));
+        ids = ids.filter((id) => allowed.has(id));
+      }
+      const pageIds = ids.slice(pagination.offset, pagination.offset + pagination.limit);
+      if (pageIds.length === 0) return { videos: [], total: ids.length };
+      const rows: VideoRow[] = await createVideosQuery().whereIn("videos.id", pageIds);
+      const rowsById = new Map(rows.map((row) => [row.id, row]));
       return {
-        videos: ranked
-          .slice(pagination.offset, pagination.offset + pagination.limit)
-          .map((entry) => entry.video),
-        total: ranked.length,
+        videos: pageIds.flatMap((id) => rowsById.get(id) ?? []),
+        total: ids.length,
       };
     },
 
     async countVideos(filters = {}) {
+      if (!filters.query && !hasVideoFilters(filters)) return catalog.countVideos();
       const queryBuilder = database("videos")
         .leftJoin("playlists", "playlists.id", "videos.playlist_id")
         .countDistinct({ video_count: "videos.id" });
@@ -406,67 +364,9 @@ export function createLibraryApiRepository(database: Knex, profileId: string): L
       return queryBuilder;
     },
 
-    async listAuthors(scope = "videos") {
-      if (scope === "playlists") {
-        return database("playlist_authors")
-          .join("authors", "authors.id", "playlist_authors.author_id")
-          .join("videos", "videos.playlist_id", "playlist_authors.playlist_id")
-          .select<FilterCountRow[]>(database.raw("MIN(authors.name) as name"))
-          .countDistinct("playlist_authors.playlist_id as count")
-          .groupByRaw("authors.name COLLATE NOCASE")
-          .orderByRaw("authors.name COLLATE NOCASE");
-      }
-      return database
-        .from(
-          database
-            .select("authors.name", "video_authors.video_id")
-            .from("video_authors")
-            .join("authors", "authors.id", "video_authors.author_id")
-            .unionAll(
-              database
-                .select("authors.name", "videos.id as video_id")
-                .from("playlist_authors")
-                .join("authors", "authors.id", "playlist_authors.author_id")
-                .join("videos", "videos.playlist_id", "playlist_authors.playlist_id"),
-            )
-            .as("effective_authors"),
-        )
-        .select<FilterCountRow[]>(database.raw("MIN(name) as name"))
-        .countDistinct("video_id as count")
-        .groupByRaw("name COLLATE NOCASE")
-        .orderByRaw("name COLLATE NOCASE");
-    },
+    listAuthors: (scope = "videos") => catalog.listAuthors(scope),
 
-    async listTags(scope = "videos") {
-      if (scope === "playlists") {
-        return database("playlists")
-          .join("videos", "videos.playlist_id", "playlists.id")
-          .joinRaw("JOIN json_each(playlists.tags_json) AS playlist_tag")
-          .select<FilterCountRow[]>(database.raw("MIN(playlist_tag.value) as name"))
-          .countDistinct("playlists.id as count")
-          .groupByRaw("playlist_tag.value COLLATE NOCASE")
-          .orderByRaw("playlist_tag.value COLLATE NOCASE");
-      }
-      return database
-        .from(
-          database
-            .select("video_tag.value as name", "videos.id as video_id")
-            .from("videos")
-            .joinRaw("JOIN json_each(videos.tags_json) AS video_tag")
-            .unionAll(
-              database
-                .select("playlist_tag.value as name", "videos.id as video_id")
-                .from("videos")
-                .join("playlists", "playlists.id", "videos.playlist_id")
-                .joinRaw("JOIN json_each(playlists.tags_json) AS playlist_tag"),
-            )
-            .as("effective_tags"),
-        )
-        .select<FilterCountRow[]>(database.raw("MIN(name) as name"))
-        .countDistinct("video_id as count")
-        .groupByRaw("name COLLATE NOCASE")
-        .orderByRaw("name COLLATE NOCASE");
-    },
+    listTags: (scope = "videos") => catalog.listTags(scope),
 
     listContinueWatching() {
       return createVideosQuery()

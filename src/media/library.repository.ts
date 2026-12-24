@@ -74,7 +74,10 @@ export interface LibraryRepository {
   getLibraryCounts(): Promise<LibraryCounts>;
 }
 
-export function createLibraryRepository(database: Knex): LibraryRepository {
+export function createLibraryRepository(
+  database: Knex,
+  onLibraryStored: () => void = () => {},
+): LibraryRepository {
   return {
     async synchronizeLibrary(snapshot) {
       await database.transaction(async (transaction) => {
@@ -96,6 +99,7 @@ export function createLibraryRepository(database: Knex): LibraryRepository {
         );
         await deleteOrphanAuthors(transaction);
       });
+      onLibraryStored();
     },
 
     async synchronizeEntries(snapshot, entryIds, rootOrder) {
@@ -142,6 +146,7 @@ export function createLibraryRepository(database: Knex): LibraryRepository {
 
         await deleteOrphanAuthors(transaction);
       });
+      onLibraryStored();
     },
 
     async getRootEntries() {

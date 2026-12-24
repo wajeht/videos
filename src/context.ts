@@ -9,6 +9,8 @@ import { createAuthRepository } from "./auth/auth.repository.js";
 import { createAuthService, type AuthService } from "./auth/auth.service.js";
 import { configuration as defaultConfiguration, type Configuration } from "./config.js";
 import { createDatabase, type Database } from "./db/db.js";
+import { createLibraryCatalog } from "./library/library-catalog.js";
+import { createLibraryCatalogRepository } from "./library/library-catalog.repository.js";
 import {
   createLibraryApiRepository,
   type LibraryRepository,
@@ -58,13 +60,20 @@ export async function createContext(
   await fs.mkdir(configuration.media.dataDirectory, { recursive: true });
   const database = await createDatabase(configuration, logger);
   const auth = createAuthService(createAuthRepository(database.connection), configuration);
-  const scannerLibraryRepository = createLibraryRepository(database.connection);
+  const libraryCatalog = createLibraryCatalog(createLibraryCatalogRepository(database.connection));
+  const scannerLibraryRepository = createLibraryRepository(database.connection, () =>
+    libraryCatalog.invalidate(),
+  );
   const playlistCovers = createPlaylistCoverCache({ configuration, logger });
   const thumbnails = createThumbnailCache({ configuration, logger });
   const profilesRepository = createProfilesRepository(database.connection);
   const profiles = createProfilesService(profilesRepository, configuration);
   function forProfile(profileId: string) {
-    const libraryRepository = createLibraryApiRepository(database.connection, profileId);
+    const libraryRepository = createLibraryApiRepository(
+      database.connection,
+      profileId,
+      libraryCatalog,
+    );
     const settings = createSettingsService(
       createSettingsRepository(database.connection, profileId),
     );
