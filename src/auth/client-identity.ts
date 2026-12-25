@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
 import { BlockList, isIP } from "node:net";
 
-import type { HttpBindings } from "@hono/node-server";
 import type { Context } from "hono";
 
 import type { Configuration } from "../config.js";
@@ -31,8 +30,9 @@ function trustedProxyList(proxies: string[]): BlockList {
 }
 
 function clientAddress(c: Context, configuration: Configuration): string {
-  const bindings: Partial<HttpBindings> | undefined = c.env;
-  const rawPeer = bindings?.incoming?.socket.remoteAddress;
+  // Bun.serve passes the server to app.fetch, and Hono exposes it as the environment.
+  const server: Partial<Bun.Server<undefined>> | undefined = c.env;
+  const rawPeer = server?.requestIP?.(c.req.raw)?.address;
   const peer = rawPeer ? normalizedAddress(rawPeer) : null;
   // Requests without a network transport share one bucket and never trust headers.
   if (!peer) return "unknown";

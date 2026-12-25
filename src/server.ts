@@ -1,13 +1,9 @@
-import { pathToFileURL } from "node:url";
-
-import { serve, type ServerType } from "@hono/node-server";
-
 import { createApp } from "./app.js";
 import { createContext, type AppContext } from "./context.js";
 import { logCause } from "./logger.js";
 
 export interface ServerInfo {
-  server: ServerType;
+  server: Bun.Server<undefined>;
   context: AppContext;
   stopMonitoring: () => void;
   startupTasks: Promise<void>;
@@ -42,12 +38,14 @@ function scheduleStartupTasks(context: AppContext): Promise<void> {
   });
 }
 
-export async function startServer(context: AppContext): Promise<ServerInfo> {
+export function startServer(context: AppContext): ServerInfo {
   const app = createApp(context);
-  const server = serve({
+  const server = Bun.serve({
     fetch: app.fetch,
     hostname: context.configuration.app.host,
     port: context.configuration.app.port,
+    // Library scans and paused video streams stay quiet for longer than any finite timeout.
+    idleTimeout: 0,
   });
   context.logger.info("Server listening", {
     host: context.configuration.app.host,
@@ -67,9 +65,7 @@ export async function startServer(context: AppContext): Promise<ServerInfo> {
 
 export async function stopServer(info: ServerInfo): Promise<void> {
   info.stopMonitoring();
-  await new Promise<void>((resolve, reject) => {
-    info.server.close((error) => (error ? reject(error) : resolve()));
-  });
+  await info.server.stop();
   await info.startupTasks;
   await info.context.database.close();
 }
@@ -77,7 +73,7 @@ export async function stopServer(info: ServerInfo): Promise<void> {
 async function runApplication(): Promise<void> {
   process.title = "videos";
   const context = await createContext();
-  const info = await startServer(context);
+  const info = startServer(context);
   let stopping = false;
   const stopApplication = async (signal: string) => {
     if (stopping) return;
@@ -108,6 +104,4 @@ async function runApplication(): Promise<void> {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  void runApplication();
-}
+if (import.meta.main) void runApplication();

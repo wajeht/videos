@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { serveStatic } from "@hono/node-server/serve-static";
+import { serveStatic } from "@hono/bun";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
 import { csrf } from "hono/csrf";

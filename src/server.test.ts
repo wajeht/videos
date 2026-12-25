@@ -1,9 +1,7 @@
-import { once } from "node:events";
 import fs from "node:fs/promises";
 import path from "node:path";
 
 import { describe, expect, it, vi } from "bun:test";
-import { z } from "zod";
 
 import { createConfiguration } from "./config.js";
 import { createContext } from "./context.js";
@@ -45,11 +43,9 @@ describe("server", () => {
       .spyOn(context.conversions, "recoverConversions")
       .mockResolvedValue();
 
-    const info = await startServer(context);
+    const info = startServer(context);
     try {
-      if (!info.server.listening) await once(info.server, "listening");
-      const { port } = z.object({ port: z.number() }).parse(info.server.address());
-      const response = await fetch(`http://127.0.0.1:${port}/healthz`);
+      const response = await fetch(new URL("/healthz", info.server.url));
 
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toEqual({ status: "ok" });

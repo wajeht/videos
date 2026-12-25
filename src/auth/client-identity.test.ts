@@ -7,7 +7,7 @@ import { createTestContext } from "../test/resources.js";
 import { clientKey } from "./client-identity.js";
 
 function peerBindings(address: string) {
-  return { incoming: { socket: { remoteAddress: address } } };
+  return { requestIP: () => ({ address, family: "IPv4", port: 0 }) };
 }
 
 async function identity(peer: string | undefined, headers = {}, trustedProxies = "") {
