@@ -100,7 +100,7 @@ beforeEach(async () => {
 
 function createService(pageSize = 24) {
   return createLibraryService(
-    createLibraryApiRepository(database.connection, testProfileId),
+    createLibraryApiRepository(database.orm, testProfileId),
     { getLibraryPageSize: async () => pageSize },
     {
       listThumbnailIndex: async () => ({
@@ -298,7 +298,7 @@ describe("library service", () => {
     ]);
 
     const service = createLibraryService(
-      createLibraryApiRepository(database.connection, testProfileId),
+      createLibraryApiRepository(database.orm, testProfileId),
       { getLibraryPageSize: async () => 24 },
       {
         listThumbnailIndex: async () => ({
@@ -370,7 +370,7 @@ describe("library service", () => {
       .set({ cover_path: "Saved Collection/cover.jpg" })
       .where(eq(tables.playlists.id, playlistA));
     const service = createLibraryService(
-      createLibraryApiRepository(database.connection, testProfileId),
+      createLibraryApiRepository(database.orm, testProfileId),
       {
         getLibraryPageSize: async () => 24,
       },

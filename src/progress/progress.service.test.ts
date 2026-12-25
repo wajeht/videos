@@ -41,7 +41,7 @@ describe("progress service", () => {
   it("marks an in-progress video as most recently opened", async () => {
     const service = createProgressService(
       createProgressRepository(database.orm, testProfileId),
-      createLibraryApiRepository(database.connection, testProfileId),
+      createLibraryApiRepository(database.orm, testProfileId),
     );
     await service.updateProgress("b".repeat(24), 25);
     await database.orm.update(tables.progress).set({ updated_at: "2020-01-01T00:00:00.000Z" });
@@ -59,7 +59,7 @@ describe("progress service", () => {
   it("clamps positions and completes only through the completion action", async () => {
     const service = createProgressService(
       createProgressRepository(database.orm, testProfileId),
-      createLibraryApiRepository(database.connection, testProfileId),
+      createLibraryApiRepository(database.orm, testProfileId),
     );
 
     expect(await service.updateProgress("b".repeat(24), 150)).toBe(true);
@@ -88,7 +88,7 @@ describe("progress service", () => {
   it("resets video and playlist progress", async () => {
     const service = createProgressService(
       createProgressRepository(database.orm, testProfileId),
-      createLibraryApiRepository(database.connection, testProfileId),
+      createLibraryApiRepository(database.orm, testProfileId),
     );
     await service.updateProgress("b".repeat(24), 25);
     await service.resetVideo("b".repeat(24));
@@ -101,7 +101,7 @@ describe("progress service", () => {
   it("ignores zero positions instead of erasing saved progress", async () => {
     const service = createProgressService(
       createProgressRepository(database.orm, testProfileId),
-      createLibraryApiRepository(database.connection, testProfileId),
+      createLibraryApiRepository(database.orm, testProfileId),
     );
 
     await service.updateProgress("b".repeat(24), 25);

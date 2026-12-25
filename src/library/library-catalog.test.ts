@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it, vi } from "bun:test";
 
 import type { Database } from "../db/db.js";
 import { createLibraryRepository } from "../media/library.repository.js";
@@ -14,7 +14,7 @@ let catalog: LibraryCatalog;
 beforeEach(async () => {
   database = await createTestDatabase();
   await seedTestProfile(database);
-  catalog = createLibraryCatalog(createLibraryCatalogRepository(database.connection));
+  catalog = createLibraryCatalog(createLibraryCatalogRepository(database.orm));
 });
 
 function video(id: string, title: string, tags: string[]): VideoRecord {
@@ -53,7 +53,7 @@ function snapshot(videos: VideoRecord[]): LibrarySnapshot {
 }
 
 async function librarySummary() {
-  const repository = createLibraryApiRepository(database.connection, testProfileId, catalog);
+  const repository = createLibraryApiRepository(database.orm, testProfileId, catalog);
   const search = await repository.searchVideos({ query: "guard" }, { limit: 20, offset: 0 });
   return {
     count: await repository.countVideos(),
@@ -69,11 +69,10 @@ describe("library catalog", () => {
     const before = { count: 1, found: ["Closed Guard"], tags: ["Bottom"] };
     await expect(librarySummary()).resolves.toEqual(before);
 
-    const statements: string[] = [];
-    database.connection.on("query", ({ sql }: { sql: string }) => statements.push(sql));
+    const prepare = vi.spyOn(database.sqlite, "prepare");
     await expect(librarySummary()).resolves.toEqual(before);
     // Only the page of matching videos is read again, because it carries profile progress.
-    expect(statements).toHaveLength(1);
+    expect(prepare).toHaveBeenCalledOnce();
 
     await scanner.synchronizeLibrary(snapshot([video("b", "Open Guard", ["Sweeps"])]));
     await expect(librarySummary()).resolves.toEqual({
@@ -95,9 +94,9 @@ describe("library catalog", () => {
   });
 
   it("retries after a failed load", async () => {
-    await database.connection.schema.renameTable("videos", "videos_offline");
+    database.orm.run("ALTER TABLE videos RENAME TO videos_offline");
     await expect(catalog.countVideos()).rejects.toThrow("no such table");
-    await database.connection.schema.renameTable("videos_offline", "videos");
+    database.orm.run("ALTER TABLE videos_offline RENAME TO videos");
     await expect(catalog.countVideos()).resolves.toBe(0);
   });
 });

@@ -1,10 +1,31 @@
-import type { Knex } from "knex";
+import {
+  and,
+  count,
+  countDistinct,
+  desc,
+  eq,
+  exists,
+  getTableColumns,
+  gt,
+  inArray,
+  like,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
+import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 
+import type { DatabaseConnection } from "../db/db.js";
+import { authors, chapters, playlists, playlistSections, progress, videos } from "../db/schema.js";
 import { createLibraryCatalog, type LibraryCatalog } from "./library-catalog.js";
 import {
-  authorNamesSql,
+  authorNamesJson,
+  authorsOfPlaylist,
+  authorsOfVideo,
+  authorsOfVideoPlaylist,
   createLibraryCatalogRepository,
-  orderByLibraryPosition,
+  libraryPosition,
+  type AuthorSource,
   type FilterCountRow,
   type LibraryFacetScope,
 } from "./library-catalog.repository.js";
@@ -42,12 +63,12 @@ export interface VideoRow {
   source_provider: string | null;
   source_url: string | null;
   duration_seconds: number;
-  browser_compatible: number;
+  browser_compatible: boolean;
   video_codec: string;
   audio_codec: string | null;
   container: string;
   position_seconds: number | null;
-  completed: number | null;
+  completed: boolean | null;
   progress_updated_at: string | null;
   sort_order: number;
   playlist_section_sort_order: number | null;
@@ -65,13 +86,7 @@ export type PlaylistVideoRow = Pick<
   | "completed"
 >;
 
-export interface ChapterRow {
-  id: string;
-  video_id: string;
-  title: string;
-  start_seconds: number;
-  sort_order: number;
-}
+export type ChapterRow = typeof chapters.$inferSelect;
 
 export interface VideoFilters {
   query?: string;
@@ -106,209 +121,185 @@ export interface LibraryRepository {
   listVideoChapters(videoId: string): Promise<ChapterRow[]>;
 }
 
-const videoSelect = [
-  "videos.id",
-  "videos.path",
-  "videos.playlist_id",
-  "playlists.title as playlist_title",
-  "playlists.description as playlist_description",
-  "playlists.tags_json as playlist_tags_json",
-  "videos.playlist_section_id",
-  "playlist_sections.title as playlist_section_title",
-  "videos.title",
-  "videos.description",
-  "videos.tags_json",
-  "videos.source_provider",
-  "videos.source_url",
-  "videos.duration_seconds",
-  "videos.browser_compatible",
-  "videos.video_codec",
-  "videos.audio_codec",
-  "videos.container",
-  "progress.position_seconds",
-  "progress.completed",
-  "progress.updated_at as progress_updated_at",
-  "videos.sort_order",
-  "playlist_sections.sort_order as playlist_section_sort_order",
-];
+const firstVideoId = sql<string>`(
+  SELECT candidate.id
+  FROM videos AS candidate
+  WHERE candidate.playlist_id = ${playlists.id}
+  ORDER BY candidate.sort_order
+  LIMIT 1
+)`;
 
-function hasVideoFilters({ author, tag }: VideoFilters): boolean {
-  return Boolean(author?.length || tag?.length);
+function isAuthor(names: string[]): SQL {
+  return sql`${authors.name} COLLATE NOCASE IN ${names}`;
+}
+
+function hasTag(tagsJson: SQLiteColumn, tags: string[]): SQL {
+  return sql`EXISTS (SELECT 1 FROM json_each(${tagsJson}) WHERE value COLLATE NOCASE IN ${tags})`;
 }
 
 export function createLibraryApiRepository(
-  database: Knex,
+  database: DatabaseConnection,
   profileId: string,
   catalog: LibraryCatalog = createLibraryCatalog(createLibraryCatalogRepository(database)),
 ): LibraryRepository {
-  const videoAuthorsJson = database.raw(
-    `${authorNamesSql("video_authors", "video_id", "videos.id")} AS authors_json`,
-  );
-  const playlistAuthorsJson = database.raw(
-    `${authorNamesSql("playlist_authors", "playlist_id", "videos.playlist_id")} AS playlist_authors_json`,
+  const isProfileProgress = and(
+    eq(progress.video_id, videos.id),
+    eq(progress.profile_id, profileId),
   );
 
-  function createVideosQuery() {
-    return database<VideoRow>("videos")
-      .leftJoin("playlists", "playlists.id", "videos.playlist_id")
-      .leftJoin("playlist_sections", "playlist_sections.id", "videos.playlist_section_id")
-      .leftJoin("progress", (join) => {
-        join.on("progress.video_id", "videos.id").andOnVal("progress.profile_id", profileId);
-      })
-      .select([...videoSelect, videoAuthorsJson, playlistAuthorsJson]);
+  function hasAuthor({ relation, key, owner }: AuthorSource, condition: SQL): SQL {
+    return exists(
+      database
+        .select({ id: authors.id })
+        .from(relation)
+        .innerJoin(authors, eq(authors.id, relation.author_id))
+        .where(and(eq(key, owner), condition)),
+    );
   }
 
-  function createPlaylistsQuery() {
-    return database<PlaylistRow>("playlists")
-      .leftJoin("videos", "videos.playlist_id", "playlists.id")
-      .leftJoin("progress", (join) => {
-        join.on("progress.video_id", "videos.id").andOnVal("progress.profile_id", profileId);
+  function createVideosQuery() {
+    return database
+      .select({
+        id: videos.id,
+        path: videos.path,
+        playlist_id: videos.playlist_id,
+        playlist_title: playlists.title,
+        playlist_description: playlists.description,
+        playlist_tags_json: playlists.tags_json,
+        playlist_authors_json: authorNamesJson(authorsOfVideoPlaylist),
+        playlist_section_id: videos.playlist_section_id,
+        playlist_section_title: playlistSections.title,
+        title: videos.title,
+        description: videos.description,
+        tags_json: videos.tags_json,
+        authors_json: authorNamesJson(authorsOfVideo),
+        source_provider: videos.source_provider,
+        source_url: videos.source_url,
+        duration_seconds: videos.duration_seconds,
+        browser_compatible: videos.browser_compatible,
+        video_codec: videos.video_codec,
+        audio_codec: videos.audio_codec,
+        container: videos.container,
+        position_seconds: progress.position_seconds,
+        completed: progress.completed,
+        progress_updated_at: progress.updated_at,
+        sort_order: videos.sort_order,
+        playlist_section_sort_order: playlistSections.sort_order,
       })
-      .select(
-        "playlists.id",
-        "playlists.title",
-        "playlists.description",
-        "playlists.tags_json",
-        "playlists.cover_path",
-        "playlists.source_provider",
-        "playlists.source_url",
-        database.raw(
-          `${authorNamesSql("playlist_authors", "playlist_id", "playlists.id")} AS authors_json`,
-        ),
+      .from(videos)
+      .leftJoin(playlists, eq(playlists.id, videos.playlist_id))
+      .leftJoin(playlistSections, eq(playlistSections.id, videos.playlist_section_id))
+      .leftJoin(progress, isProfileProgress)
+      .$dynamic();
+  }
+
+  function createPlaylistsQuery(condition: SQL | undefined) {
+    const { id, title, description, tags_json, cover_path, source_provider, source_url } =
+      getTableColumns(playlists);
+    return database
+      .select({
+        id,
+        title,
+        description,
+        tags_json,
+        cover_path,
+        source_provider,
+        source_url,
+        authors_json: authorNamesJson(authorsOfPlaylist),
         // The progress join matches at most one row per video, so plain counts are exact.
-        database.raw("COUNT(videos.id) as video_count"),
-        database.raw(
-          "COUNT(CASE WHEN progress.completed = 1 THEN videos.id END) as completed_count",
-        ),
-        database.raw("COALESCE(SUM(videos.duration_seconds), 0) as total_duration"),
-        database.raw(
-          `
-          COALESCE(
-            (
-              SELECT candidate.id
-              FROM videos AS candidate
-              LEFT JOIN progress AS candidate_progress ON candidate_progress.video_id = candidate.id
-                AND candidate_progress.profile_id = ?
-              WHERE candidate.playlist_id = playlists.id
-                AND COALESCE(candidate_progress.completed, 0) = 0
-              ORDER BY candidate.sort_order
-              LIMIT 1
-            ),
-            (
-              SELECT candidate.id
-              FROM videos AS candidate
-              WHERE candidate.playlist_id = playlists.id
-              ORDER BY candidate.sort_order
-              LIMIT 1
-            )
-          ) AS next_video_id
-        `,
-          [profileId],
-        ),
-        database.raw(`
+        video_count: count(videos.id),
+        completed_count: sql<number>`COUNT(CASE WHEN ${progress.completed} THEN ${videos.id} END)`,
+        total_duration: sql<number>`SUM(${videos.duration_seconds})`,
+        next_video_id: sql<string>`COALESCE(
           (
             SELECT candidate.id
             FROM videos AS candidate
-            WHERE candidate.playlist_id = playlists.id
+            LEFT JOIN progress AS candidate_progress ON candidate_progress.video_id = candidate.id
+              AND candidate_progress.profile_id = ${profileId}
+            WHERE candidate.playlist_id = ${playlists.id}
+              AND COALESCE(candidate_progress.completed, 0) = 0
             ORDER BY candidate.sort_order
             LIMIT 1
-          ) AS first_video_id
-        `),
-      )
-      .groupBy("playlists.id")
-      .havingRaw("COUNT(videos.id) > 0");
+          ),
+          ${firstVideoId}
+        )`,
+        first_video_id: firstVideoId,
+      })
+      .from(playlists)
+      .innerJoin(videos, eq(videos.playlist_id, playlists.id))
+      .leftJoin(progress, isProfileProgress)
+      .where(condition)
+      .groupBy(playlists.id)
+      .orderBy(playlists.sort_order);
   }
 
-  function applyVideoFilters(
-    queryBuilder: Knex.QueryBuilder,
-    { query, author, tag }: VideoFilters = {},
-  ): void {
-    if (author?.length) {
-      const placeholders = author.map(() => "?").join(", ");
-      queryBuilder.where((where) => {
-        where
-          .whereExists(
-            database("video_authors")
-              .join("authors", "authors.id", "video_authors.author_id")
-              .select(database.raw("1"))
-              .whereRaw("video_authors.video_id = videos.id")
-              .whereRaw(`authors.name COLLATE NOCASE IN (${placeholders})`, author),
+  function videoFilters({ query, author, tag }: VideoFilters): SQL | undefined {
+    const search = `%${query}%`;
+    return and(
+      author?.length
+        ? or(
+            hasAuthor(authorsOfVideo, isAuthor(author)),
+            hasAuthor(authorsOfVideoPlaylist, isAuthor(author)),
           )
-          .orWhereExists(
-            database("playlist_authors")
-              .join("authors", "authors.id", "playlist_authors.author_id")
-              .select(database.raw("1"))
-              .whereRaw("playlist_authors.playlist_id = videos.playlist_id")
-              .whereRaw(`authors.name COLLATE NOCASE IN (${placeholders})`, author),
-          );
-      });
-    }
-    if (tag?.length) {
-      const placeholders = tag.map(() => "?").join(", ");
-      queryBuilder.where((where) => {
-        where
-          .whereRaw(
-            `EXISTS (SELECT 1 FROM json_each(videos.tags_json) WHERE value COLLATE NOCASE IN (${placeholders}))`,
-            tag,
+        : undefined,
+      tag?.length ? or(hasTag(videos.tags_json, tag), hasTag(playlists.tags_json, tag)) : undefined,
+      query
+        ? or(
+            like(videos.title, search),
+            like(videos.description, search),
+            like(videos.tags_json, search),
+            like(playlists.title, search),
+            like(playlists.description, search),
+            like(playlists.tags_json, search),
+            hasAuthor(authorsOfVideo, like(authors.name, search)),
+            hasAuthor(authorsOfVideoPlaylist, like(authors.name, search)),
           )
-          .orWhereRaw(
-            `EXISTS (SELECT 1 FROM json_each(playlists.tags_json) WHERE value COLLATE NOCASE IN (${placeholders}))`,
-            tag,
-          );
-      });
-    }
-    if (query) {
-      const search = `%${query}%`;
-      queryBuilder.where((where) => {
-        where
-          .whereLike("videos.title", search)
-          .orWhereLike("videos.description", search)
-          .orWhereLike("videos.tags_json", search)
-          .orWhereLike("playlists.title", search)
-          .orWhereLike("playlists.description", search)
-          .orWhereLike("playlists.tags_json", search)
-          .orWhereExists(
-            database("video_authors")
-              .join("authors", "authors.id", "video_authors.author_id")
-              .select(database.raw("1"))
-              .whereRaw("video_authors.video_id = videos.id")
-              .whereLike("authors.name", search),
+        : undefined,
+    );
+  }
+
+  function playlistFilters({ query, author, tag }: VideoFilters): SQL | undefined {
+    const search = `%${query}%`;
+    return and(
+      author?.length ? hasAuthor(authorsOfPlaylist, isAuthor(author)) : undefined,
+      tag?.length ? hasTag(playlists.tags_json, tag) : undefined,
+      query
+        ? or(
+            like(playlists.title, search),
+            like(playlists.description, search),
+            like(playlists.tags_json, search),
+            hasAuthor(authorsOfPlaylist, like(authors.name, search)),
           )
-          .orWhereExists(
-            database("playlist_authors")
-              .join("authors", "authors.id", "playlist_authors.author_id")
-              .select(database.raw("1"))
-              .whereRaw("playlist_authors.playlist_id = videos.playlist_id")
-              .whereLike("authors.name", search),
-          );
-      });
-    }
+        : undefined,
+    );
   }
 
   return {
     async listVideos(filters = {}, pagination) {
-      const queryBuilder = createVideosQuery();
-      orderByLibraryPosition(queryBuilder);
-      applyVideoFilters(queryBuilder, filters);
-      if (pagination) queryBuilder.limit(pagination.limit).offset(pagination.offset);
-      return queryBuilder;
+      const videosQuery = createVideosQuery()
+        .where(videoFilters(filters))
+        .orderBy(...libraryPosition);
+      if (pagination) videosQuery.limit(pagination.limit).offset(pagination.offset);
+      return videosQuery.all();
     },
 
     async searchVideos({ query, ...filters }, pagination) {
       const index = await catalog.searchIndex();
       let ids = index.search(query);
-      if (ids.length > 0 && hasVideoFilters(filters)) {
-        const filtered = database("videos")
-          .leftJoin("playlists", "playlists.id", "videos.playlist_id")
-          .select<Array<{ id: string }>>("videos.id");
-        applyVideoFilters(filtered, filters);
-        const rows: Array<{ id: string }> = await filtered;
+      const condition = videoFilters(filters);
+      if (ids.length > 0 && condition) {
+        const rows = database
+          .select({ id: videos.id })
+          .from(videos)
+          .leftJoin(playlists, eq(playlists.id, videos.playlist_id))
+          .where(condition)
+          .all();
         const allowed = new Set(rows.map((row) => row.id));
         ids = ids.filter((id) => allowed.has(id));
       }
       const pageIds = ids.slice(pagination.offset, pagination.offset + pagination.limit);
       if (pageIds.length === 0) return { videos: [], total: ids.length };
-      const rows: VideoRow[] = await createVideosQuery().whereIn("videos.id", pageIds);
+      const rows = createVideosQuery().where(inArray(videos.id, pageIds)).all();
       const rowsById = new Map(rows.map((row) => [row.id, row]));
       return {
         videos: pageIds.flatMap((id) => rowsById.get(id) ?? []),
@@ -317,98 +308,68 @@ export function createLibraryApiRepository(
     },
 
     async countVideos(filters = {}) {
-      if (!filters.query && !hasVideoFilters(filters)) return catalog.countVideos();
-      const queryBuilder = database("videos")
-        .leftJoin("playlists", "playlists.id", "videos.playlist_id")
-        .countDistinct({ video_count: "videos.id" });
-      applyVideoFilters(queryBuilder, filters);
-      const row = await queryBuilder.first<{ video_count?: number | string }>();
-      return Number(row?.video_count ?? 0);
+      const condition = videoFilters(filters);
+      if (!condition) return catalog.countVideos();
+      const row = database
+        .select({ count: countDistinct(videos.id) })
+        .from(videos)
+        .leftJoin(playlists, eq(playlists.id, videos.playlist_id))
+        .where(condition)
+        .get();
+      return row?.count ?? 0;
     },
 
-    listPlaylists({ query, author, tag } = {}) {
-      const queryBuilder = createPlaylistsQuery().orderBy("playlists.sort_order");
-      if (author?.length) {
-        const placeholders = author.map(() => "?").join(", ");
-        queryBuilder.whereExists(
-          database("playlist_authors")
-            .join("authors", "authors.id", "playlist_authors.author_id")
-            .select(database.raw("1"))
-            .whereRaw("playlist_authors.playlist_id = playlists.id")
-            .whereRaw(`authors.name COLLATE NOCASE IN (${placeholders})`, author),
-        );
-      }
-      if (tag?.length) {
-        const placeholders = tag.map(() => "?").join(", ");
-        queryBuilder.whereRaw(
-          `EXISTS (SELECT 1 FROM json_each(playlists.tags_json) WHERE value COLLATE NOCASE IN (${placeholders}))`,
-          tag,
-        );
-      }
-      if (query) {
-        const search = `%${query}%`;
-        queryBuilder.where((where) => {
-          where
-            .whereLike("playlists.title", search)
-            .orWhereLike("playlists.description", search)
-            .orWhereLike("playlists.tags_json", search)
-            .orWhereExists(
-              database("playlist_authors")
-                .join("authors", "authors.id", "playlist_authors.author_id")
-                .select(database.raw("1"))
-                .whereRaw("playlist_authors.playlist_id = playlists.id")
-                .whereLike("authors.name", search),
-            );
-        });
-      }
-      return queryBuilder;
+    async listPlaylists(filters = {}) {
+      return createPlaylistsQuery(playlistFilters(filters)).all();
     },
 
     listAuthors: (scope = "videos") => catalog.listAuthors(scope),
 
     listTags: (scope = "videos") => catalog.listTags(scope),
 
-    listContinueWatching() {
+    async listContinueWatching() {
       return createVideosQuery()
-        .where("progress.position_seconds", ">", 0)
-        .where("progress.completed", false)
-        .orderBy("progress.updated_at", "desc")
-        .limit(12);
+        .where(and(gt(progress.position_seconds, 0), eq(progress.completed, false)))
+        .orderBy(desc(progress.updated_at))
+        .limit(12)
+        .all();
     },
 
-    findPlaylist(playlistId) {
-      return createPlaylistsQuery().where("playlists.id", playlistId).first();
+    async findPlaylist(playlistId) {
+      return createPlaylistsQuery(eq(playlists.id, playlistId)).get();
     },
 
-    listPlaylistVideos(playlistId) {
-      return database<PlaylistVideoRow>("videos")
-        .leftJoin("playlist_sections", "playlist_sections.id", "videos.playlist_section_id")
-        .leftJoin("progress", (join) => {
-          join.on("progress.video_id", "videos.id").andOnVal("progress.profile_id", profileId);
+    async listPlaylistVideos(playlistId) {
+      return database
+        .select({
+          id: videos.id,
+          playlist_id: videos.playlist_id,
+          playlist_section_id: videos.playlist_section_id,
+          playlist_section_title: playlistSections.title,
+          title: videos.title,
+          duration_seconds: videos.duration_seconds,
+          position_seconds: progress.position_seconds,
+          completed: progress.completed,
         })
-        .select(
-          "videos.id",
-          "videos.playlist_id",
-          "videos.playlist_section_id",
-          "playlist_sections.title as playlist_section_title",
-          "videos.title",
-          "videos.duration_seconds",
-          "progress.position_seconds",
-          "progress.completed",
-        )
-        .where("videos.playlist_id", playlistId)
-        .orderBy("videos.sort_order");
+        .from(videos)
+        .leftJoin(playlistSections, eq(playlistSections.id, videos.playlist_section_id))
+        .leftJoin(progress, isProfileProgress)
+        .where(eq(videos.playlist_id, playlistId))
+        .orderBy(videos.sort_order)
+        .all();
     },
 
-    findVideo(videoId) {
-      return createVideosQuery().where("videos.id", videoId).first();
+    async findVideo(videoId) {
+      return createVideosQuery().where(eq(videos.id, videoId)).get();
     },
 
-    listVideoChapters(videoId) {
-      return database<ChapterRow>("chapters")
-        .where({ video_id: videoId })
-        .orderBy("sort_order")
-        .select("id", "video_id", "title", "start_seconds", "sort_order");
+    async listVideoChapters(videoId) {
+      return database
+        .select()
+        .from(chapters)
+        .where(eq(chapters.video_id, videoId))
+        .orderBy(chapters.sort_order)
+        .all();
     },
   };
 }
