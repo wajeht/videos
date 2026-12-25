@@ -67,7 +67,7 @@ export async function stopServer(info: ServerInfo): Promise<void> {
   info.stopMonitoring();
   await info.server.stop();
   await info.startupTasks;
-  await info.context.database.close();
+  info.context.database.close();
 }
 
 async function runApplication(): Promise<void> {

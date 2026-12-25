@@ -25,7 +25,7 @@
     "format:check": "bun fmt --check",
     "check": "bun run typecheck && bun run lint && bun run format:check && bun run test && bun run test:pwa",
     "db:generate": "bun --bun drizzle-kit generate",
-    "db:migrate": "APP_ENV=development node --env-file-if-exists=.env --import=tsx src/db/migrate.ts"
+    "db:migrate": "APP_ENV=development bun src/db/migrate.ts"
   },
   "dependencies": {
     "@hono/bun": "1.0.3",
@@ -34,7 +34,6 @@
     "drizzle-orm": "0.45.4",
     "hls.js": "1.7.5",
     "hono": "5.0.3",
-    "knex": "3.3.0",
     "vue": "3.5.48",
     "vue-router": "5.7.7",
     "zod": "4.6.7"

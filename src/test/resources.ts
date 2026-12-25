@@ -33,13 +33,13 @@ export async function createTestContext(configuration: Configuration): Promise<A
 
 export async function closeTestDatabase(database: Database): Promise<void> {
   databases.delete(database);
-  await database.close();
+  database.close();
 }
 
 export async function cleanupTestResources(): Promise<void> {
   const openDatabases = [...databases];
   databases.clear();
-  await Promise.all(openDatabases.map((database) => database.close()));
+  for (const database of openDatabases) database.close();
 
   const directories = [...temporaryDirectories];
   temporaryDirectories.clear();
