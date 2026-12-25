@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createConfiguration } from "../config.js";
 import { createLogger } from "../logger.js";
@@ -104,14 +104,14 @@ describe("playlist covers", () => {
     expect(generate).toHaveBeenCalledTimes(2);
     expect(secondRevision).not.toBe(firstRevision);
     await expect(
-      fs.access(
+      Bun.file(
         playlistCoverPath(
           playlistCoversDirectory(configuration.media.dataDirectory),
           playlistId,
           firstRevision,
         ),
-      ),
-    ).resolves.toBeUndefined();
+      ).exists(),
+    ).resolves.toBe(true);
 
     await fs.writeFile(source, "changed-original-cover-again");
     await cache.synchronize([playlistRecord()]);
@@ -128,23 +128,23 @@ describe("playlist covers", () => {
       ),
     ).rejects.toMatchObject({ code: "ENOENT" });
     await expect(
-      fs.access(
+      Bun.file(
         playlistCoverPath(
           playlistCoversDirectory(configuration.media.dataDirectory),
           playlistId,
           secondRevision,
         ),
-      ),
-    ).resolves.toBeUndefined();
+      ).exists(),
+    ).resolves.toBe(true);
     await expect(
-      fs.access(
+      Bun.file(
         playlistCoverPath(
           playlistCoversDirectory(configuration.media.dataDirectory),
           playlistId,
           thirdRevision,
         ),
-      ),
-    ).resolves.toBeUndefined();
+      ).exists(),
+    ).resolves.toBe(true);
   });
 
   it("keeps the current revision when replacement generation fails", async () => {

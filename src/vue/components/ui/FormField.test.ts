@@ -2,7 +2,7 @@
 
 import { mount } from "@vue/test-utils";
 import { defineComponent } from "vue";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import AppInput from "./AppInput.vue";
 import FormField from "./FormField.vue";

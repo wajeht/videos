@@ -4,7 +4,7 @@ import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { shallowRef } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { authKey } from "@/composables/useAuth.js";
 import { confirmationKey } from "@/composables/useConfirm.js";

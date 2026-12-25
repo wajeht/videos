@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { createApp, type AppType } from "../app.js";

@@ -2,7 +2,7 @@ import { seedTestProfile, testProfileId } from "../test/resources.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { createConfiguration } from "../config.js";
 import { createLogger } from "../logger.js";

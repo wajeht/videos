@@ -2,7 +2,7 @@
 
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import ContinueWatchingSection from "./ContinueWatchingSection.vue";
 

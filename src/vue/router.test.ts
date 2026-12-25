@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import type { RouteLocationNormalized } from "vue-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { notFoundLocation, playerLocation, router } from "./router.js";
 

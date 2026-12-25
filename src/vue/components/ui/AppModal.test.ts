@@ -2,7 +2,7 @@
 
 import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "bun:test";
 
 import AppModal from "./AppModal.vue";
 

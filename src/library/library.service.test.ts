@@ -1,5 +1,5 @@
 import { seedTestProfile, testProfileId } from "../test/resources.js";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "bun:test";
 
 import type { Database } from "../db/db.js";
 import { createTestDatabase } from "../test/resources.js";

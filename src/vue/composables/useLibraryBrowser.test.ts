@@ -3,7 +3,7 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { createApp, effectScope, isReadonly } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 
 import { api, type LibraryDto, type LibraryFilters } from "@/api.js";
 import { useLibraryBrowser } from "@/composables/useLibraryBrowser.js";

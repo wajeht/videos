@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createConfiguration } from "../config.js";
 import type { Database } from "../db/db.js";
@@ -266,7 +266,7 @@ describe("conversion manager", () => {
         conversionGeneration(replacement),
       );
       expect(conversionGeneration(replacement)).not.toBe(old.generation);
-      await expect(fs.access(oldPlaylist)).resolves.toBeUndefined();
+      await expect(Bun.file(oldPlaylist).exists()).resolves.toBe(true);
     } finally {
       finish.resolve();
     }
@@ -418,7 +418,7 @@ describe("conversion manager", () => {
     const source = fixture.configuration.media.videosDirectory;
     await fs.rename(source, `${source}-offline`);
     expect((await scanner.scanLibrary()).status).toBe("failed");
-    await expect(fs.access(filename)).resolves.toBeUndefined();
+    await expect(Bun.file(filename).exists()).resolves.toBe(true);
     await fs.rename(`${source}-offline`, source);
     expect((await scanner.scanLibrary()).status).toBe("complete");
     await expect(fs.access(filename)).rejects.toMatchObject({ code: "ENOENT" });

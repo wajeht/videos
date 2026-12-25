@@ -3,7 +3,7 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { createApp, effectScope } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 
 import { api, type LibraryDto } from "@/api.js";
 import { useLibraryPageSize } from "@/composables/useLibraryPageSize.js";

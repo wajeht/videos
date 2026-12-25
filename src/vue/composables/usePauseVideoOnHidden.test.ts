@@ -1,6 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { defineComponent, ref } from "vue";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 
 import { usePauseVideoOnHidden } from "./usePauseVideoOnHidden.js";
 

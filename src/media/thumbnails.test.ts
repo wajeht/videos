@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createConfiguration } from "../config.js";
 import { createLogger } from "../logger.js";
@@ -192,15 +192,15 @@ describe("thumbnails", () => {
     expect(generate).toHaveBeenCalledTimes(4);
     const secondIndex = await cache.listThumbnailIndex();
     await expect(
-      fs.access(
+      Bun.file(
         chapterThumbnailPath(
           thumbnailsDirectory(configuration.media.dataDirectory),
           videoA,
           secondIndex.revisions.get(videoA)!,
           30,
         ),
-      ),
-    ).resolves.toBeUndefined();
+      ).exists(),
+    ).resolves.toBe(true);
   });
 
   it("keeps serving the current index until regeneration publishes all thumbnails", async () => {

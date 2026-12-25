@@ -2,7 +2,7 @@
   "extends": "./tsconfig.server.json",
   "compilerOptions": {
     "noEmit": true,
-    "types": ["node", "vitest/globals"]
+    "types": ["bun"]
   },
   "include": ["src/**/*.test.ts", "src/test/**/*.ts", "vite.config.ts"],
   "exclude": ["src/vue/**/*", "dist", "node_modules"]

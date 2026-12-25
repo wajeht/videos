@@ -3,7 +3,7 @@ import { selectTestAdmin, testAdminPassword } from "./test/auth.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createApp } from "./app.js";
 import { createConfiguration } from "./config.js";

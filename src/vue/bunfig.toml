@@ -1,0 +1,4 @@
+[test]
+environment = "happy-dom"
+preload = ["./test/setup.ts"]
+pathIgnorePatterns = ["**/*.browser.test.ts"]

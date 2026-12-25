@@ -3,7 +3,7 @@
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { api, type VideoSearchResult } from "@/api.js";
 

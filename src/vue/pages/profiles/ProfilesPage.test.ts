@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount } from "@vue/test-utils";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { api, ApiError } from "@/api.js";
 import { authKey } from "@/composables/useAuth.js";

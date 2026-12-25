@@ -2,7 +2,7 @@
 
 import { mount } from "@vue/test-utils";
 import { defineComponent, ref } from "vue";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import AppSelect from "./AppSelect.vue";
 

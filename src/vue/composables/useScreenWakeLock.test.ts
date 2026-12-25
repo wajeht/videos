@@ -2,7 +2,7 @@
 
 import { mount } from "@vue/test-utils";
 import { defineComponent, ref } from "vue";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { useScreenWakeLock } from "./useScreenWakeLock.js";
 

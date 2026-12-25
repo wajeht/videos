@@ -2,7 +2,7 @@
 
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { createApp, effectScope } from "vue";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { api, type LibraryDto } from "@/api.js";
 import { useDestinationPrefetch } from "@/composables/useDestinationPrefetch.js";

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { mount, RouterLinkStub } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import UnexpectedErrorPage from "./UnexpectedErrorPage.vue";
 
