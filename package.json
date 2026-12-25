@@ -24,6 +24,7 @@
     "format": "bun fmt",
     "format:check": "bun fmt --check",
     "check": "bun run typecheck && bun run lint && bun run format:check && bun run test && bun run test:pwa",
+    "db:generate": "bun --bun drizzle-kit generate",
     "db:migrate": "APP_ENV=development node --env-file-if-exists=.env --import=tsx src/db/migrate.ts"
   },
   "dependencies": {
@@ -31,6 +32,7 @@
     "@hono/zod-validator": "0.9.2",
     "@tanstack/vue-query": "5.108.9",
     "better-sqlite3": "13.2.0",
+    "drizzle-orm": "0.45.4",
     "hls.js": "1.7.5",
     "hono": "5.0.3",
     "knex": "3.3.0",
@@ -50,6 +52,7 @@
     "@vue/content-mapper": "4.0.0-alpha.19",
     "@vue/test-utils": "2.6.0",
     "concurrently": "10.1.0",
+    "drizzle-kit": "0.31.11",
     "eslint-plugin-regexp": "3.3.3",
     "eslint-plugin-sonarjs": "4.2.3",
     "happy-dom": "21.0.4",

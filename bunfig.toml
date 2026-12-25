@@ -1,6 +1,6 @@
 [fmt]
 printWidth = 100
-ignorePatterns = [".agents/", "tools/oxlint/anti-slop/"]
+ignorePatterns = [".agents/", "tools/oxlint/anti-slop/", "src/db/migrations/"]
 
 [test]
 preload = ["./src/test/setup.ts"]
