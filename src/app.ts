@@ -73,7 +73,7 @@ export function createApp(context: AppContext, clientDirectory = path.resolve("d
     routedApp.get("*", async (c, next) => {
       if (isServicePath(c.req.path) || path.extname(c.req.path)) return next();
       c.header("Cache-Control", "no-cache");
-      return serveStatic({ path: path.join(clientDirectory, "index.html") })(c, next);
+      return serveStatic({ root: clientDirectory, path: "index.html" })(c, next);
     });
   }
 

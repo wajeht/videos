@@ -399,7 +399,7 @@ describe("application", () => {
     expect(manifest.status).toBe(200);
     expect(manifest.headers.get("cache-control")).toBe("no-cache");
 
-    for (const route of ["/", "/index.html"]) {
+    for (const route of ["/", "/index.html", "/videos", "/playlists/saved"]) {
       const index = await app.request(route);
       expect(index.status).toBe(200);
       expect(index.headers.get("cache-control")).toBe("no-cache");
