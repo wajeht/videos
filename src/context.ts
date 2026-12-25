@@ -83,7 +83,7 @@ export async function createContext(
     return { libraryRepository, library, progress, settings };
   }
   const conversions = createConversionManager({
-    repository: createConversionRepository(database.connection),
+    repository: createConversionRepository(database.orm),
     library: scannerLibraryRepository,
     configuration,
     logger,

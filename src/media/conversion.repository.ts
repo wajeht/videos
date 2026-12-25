@@ -1,9 +1,12 @@
-import type { Knex } from "knex";
+import { and, eq, exists, inArray } from "drizzle-orm";
 
+import type { DatabaseConnection } from "../db/db.js";
+import { conversions, videos } from "../db/schema.js";
 import type { VideoRecord } from "./types.js";
 import { conversionGeneration } from "./conversion-source.js";
 
-export type ConversionState = "queued" | "converting" | "ready" | "failed";
+type ConversionRow = typeof conversions.$inferSelect;
+export type ConversionState = ConversionRow["status"];
 
 export interface StoredConversion {
   videoId: string;
@@ -25,77 +28,81 @@ export interface ConversionRepository {
   listPendingVideoIds(): Promise<string[]>;
 }
 
-interface ConversionRow {
-  error: string | null;
-  progress: number;
-  status: ConversionState;
-  video_id: string;
-}
-
 type ConversionUpdate = Partial<Pick<ConversionRow, "error" | "progress" | "status">>;
 
-export function createConversionRepository(database: Knex): ConversionRepository {
+export function createConversionRepository(database: DatabaseConnection): ConversionRepository {
   async function updateConversion(
     record: StoredConversion,
     values: ConversionUpdate,
   ): Promise<void> {
-    await database<ConversionRow>("conversions")
-      .where({ video_id: record.videoId })
-      .whereExists(
-        database("videos").select("id").where({
-          id: record.videoId,
-          modified_at: record.sourceModifiedAt,
-          size_bytes: record.sourceSizeBytes,
-        }),
-      )
-      .update(values);
+    const currentSource = database
+      .select({ id: videos.id })
+      .from(videos)
+      .where(
+        and(
+          eq(videos.id, record.videoId),
+          eq(videos.modified_at, record.sourceModifiedAt),
+          eq(videos.size_bytes, record.sourceSizeBytes),
+        ),
+      );
+    database
+      .update(conversions)
+      .set(values)
+      .where(and(eq(conversions.video_id, record.videoId), exists(currentSource)))
+      .run();
   }
 
   return {
     async getConversion(videoId) {
-      const row = await database<ConversionRow & { modified_at: string; size_bytes: number }>(
-        "conversions",
-      )
-        .join("videos", "videos.id", "conversions.video_id")
-        .where("conversions.video_id", videoId)
-        .select("conversions.*", "videos.modified_at", "videos.size_bytes")
-        .first();
+      const row = database
+        .select({
+          videoId: conversions.video_id,
+          sourceModifiedAt: videos.modified_at,
+          sourceSizeBytes: videos.size_bytes,
+          status: conversions.status,
+          progress: conversions.progress,
+          error: conversions.error,
+        })
+        .from(conversions)
+        .innerJoin(videos, eq(videos.id, conversions.video_id))
+        .where(eq(conversions.video_id, videoId))
+        .get();
       if (!row) return null;
       return {
-        videoId: row.video_id,
+        ...row,
         generation: conversionGeneration({
-          id: row.video_id,
-          modifiedAt: row.modified_at,
-          sizeBytes: Number(row.size_bytes),
+          id: row.videoId,
+          modifiedAt: row.sourceModifiedAt,
+          sizeBytes: row.sourceSizeBytes,
         }),
-        sourceModifiedAt: row.modified_at,
-        sourceSizeBytes: Number(row.size_bytes),
-        status: row.status,
-        progress: Number(row.progress),
-        error: row.error,
       };
     },
     async queueConversion(video, generation) {
-      return database.transaction(async (transaction) => {
-        const current = await transaction("videos")
-          .where({ id: video.id, modified_at: video.modifiedAt, size_bytes: video.sizeBytes })
-          .first("id");
+      const queued = { status: "queued", progress: 0, error: null } as const;
+      return database.transaction((transaction) => {
+        const current = transaction
+          .select({ id: videos.id })
+          .from(videos)
+          .where(
+            and(
+              eq(videos.id, video.id),
+              eq(videos.modified_at, video.modifiedAt),
+              eq(videos.size_bytes, video.sizeBytes),
+            ),
+          )
+          .get();
         if (!current) return null;
-        const row: ConversionRow = {
-          video_id: video.id,
-          status: "queued",
-          progress: 0,
-          error: null,
-        };
-        await transaction("conversions").insert(row).onConflict("video_id").merge();
+        transaction
+          .insert(conversions)
+          .values({ video_id: video.id, ...queued })
+          .onConflictDoUpdate({ target: conversions.video_id, set: queued })
+          .run();
         return {
           videoId: video.id,
           generation,
           sourceModifiedAt: video.modifiedAt,
           sourceSizeBytes: video.sizeBytes,
-          status: "queued",
-          progress: 0,
-          error: null,
+          ...queued,
         };
       });
     },
@@ -105,10 +112,12 @@ export function createConversionRepository(database: Knex): ConversionRepository
       updateConversion(record, { status: "ready", progress: 100, error: null }),
     markFailed: (record, error) => updateConversion(record, { status: "failed", error }),
     async listPendingVideoIds() {
-      const rows = await database<ConversionRow>("conversions")
-        .whereIn("status", ["queued", "converting"])
-        .select("video_id");
-      return rows.map((row) => row.video_id);
+      return database
+        .select({ videoId: conversions.video_id })
+        .from(conversions)
+        .where(inArray(conversions.status, ["queued", "converting"]))
+        .all()
+        .map((row) => row.videoId);
     },
   };
 }
