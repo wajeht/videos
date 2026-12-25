@@ -2,8 +2,7 @@
 
 ## Prerequisites
 
-- Node.js 24+
-- npm 11+
+- [Bun](https://bun.com) 1.5+
 - FFmpeg and FFprobe available through `PATH`
 - Intel Quick Sync device access when re-encoding incompatible video streams on Linux
   (CPU video fallback is disabled)
@@ -14,36 +13,35 @@
 git clone https://github.com/wajeht/videos.git
 cd videos
 cp .env.example .env
-npm ci
-npx playwright install chromium
-npm run db:migrate
-npm run dev
+bun install
+bunx --bun playwright install chromium
+bun run dev
 ```
 
-Open <http://localhost>. Hono listens on port 80 and proxies the development Vue client running internally on port 3000.
+Open <http://localhost>. One Bun server handles the Hono API and bundles the Vue client on request, with hot reloading. The database is created and migrated on startup.
 
 Without `.env`, local commands use `/Volumes/plex/videos` and store the SQLite database, HLS conversion files, generated video thumbnails, and optimized playlist covers in `./data`. Change `VIDEOS_DIR` and `DATA_DIR` in `.env` on another machine. `DATA_DIR` must be outside `VIDEOS_DIR` so app writes cannot trigger library scans. The video directory itself is never changed.
 
-The development database uses one bootstrap migration. After changing the schema, recreate the SQLite database instead of adding upgrade migrations.
+The Drizzle schema lives in `src/db/schema.ts`. After changing it, run `bun run db:generate --name describe_the_change` and commit the generated files in `src/db/migrations`.
 
 ## Available Commands
 
 ```bash
-npm run dev           # Start the API and Vue development servers
-npm run dev:server    # Start only the API server
-npm run dev:client    # Start only the Vue development server
-npm run db:migrate    # Apply SQLite migrations
-npm run check         # Run types, lint, formatting, tests, and builds
-npm run typecheck     # Run all TypeScript and Vue type checks
-npm run lint          # Run Oxlint
-npm run format        # Format the repository with Oxfmt
-npm run format:check  # Check formatting without changing files
-npm run test          # Run tests once
-npm run test:pwa      # Test production PWA behavior in Chromium
-npm run test:watch    # Run tests in watch mode
-npm run build         # Build the server and client
-npm start             # Start the production build
+bun run dev           # Start the API and Vue client with hot reloading
+bun run db:generate   # Generate a migration from the schema
+bun run db:migrate    # Apply SQLite migrations without starting the server
+bun run check         # Run types, lint, formatting, tests, and the build
+bun run typecheck     # Check TypeScript and Vue types with bun check
+bun run lint          # Lint with bun lint
+bun run format        # Format the repository with bun fmt
+bun run format:check  # Check formatting without changing files
+bun run test          # Run server and client tests once
+bun run test:pwa      # Build, then test the production app in Chromium
+bun run build         # Compile the server, client, and migrations into dist/videos
+bun run start         # Start the production build
 ```
+
+`bun run check` runs the whole suite. `bun check` runs Bun's type checker only when it has `--no-script`, because the package script has the same name.
 
 ## Docker Development
 
@@ -53,7 +51,7 @@ Build and start the development stack:
 make up
 ```
 
-Open <http://localhost>. Source files are bind-mounted into the container, and the API and Vue development servers reload as files change. The SQLite database and generated media caches remain under `./data`.
+Open <http://localhost>. Source files are bind-mounted into the container, and the server and client reload as files change. The SQLite database and generated media caches remain under `./data`.
 
 Common commands run inside the development container:
 
@@ -74,6 +72,12 @@ The development Compose file omits hardware device mapping so it works with Dock
 make up-qsv
 ```
 
+## Production Build
+
+`build.ts` bundles the Vue client, then compiles the server ahead of time with Bun. The result is one native executable, `dist/videos`, that embeds the client and the database migrations. It needs FFmpeg but neither Bun nor `node_modules`. It runs only on the operating system and architecture that built it.
+
+Two plugins in `tools/bun` compile Vue components and Tailwind CSS. The production build, the development server, and the component tests share them.
+
 ## Vue UI Architecture
 
 Reusable interface primitives live in `src/vue/components/ui`. Use these for buttons, form controls, panels, empty states, alerts, modals, confirmations, toasts, and the Videos logo. Keep content-specific components such as `VideoCard`, `PlaylistCard`, and `VideoRow` in `src/vue/components`.
@@ -83,7 +87,7 @@ errors.
 
 Shared interaction state lives in `src/vue/composables`. Use `useAsyncAction` for pending and error state, `useConfirm` instead of `window.confirm`, and `useToast` for short success or failure notifications. Mount one `ConfirmDialog` and `ToastViewport` at the application root.
 
-New primitives need component tests in Happy DOM. Browser-boundary coverage uses Playwright files named `*.browser.test.ts`; these are kept out of the Vitest suite. Add browser coverage when an interaction crosses routing, authentication, offline behavior, production PWA behavior, or another browser boundary.
+New primitives need component tests in Happy DOM. Browser-boundary coverage uses Playwright files named `*.browser.test.ts`; these are kept out of the `bun test` suite. Add browser coverage when an interaction crosses routing, authentication, offline behavior, production PWA behavior, or another browser boundary.
 
 ## Deployment
 

@@ -26,7 +26,7 @@ Common types are `feat`, `fix`, `docs`, `refactor`, `test`, and `chore`.
   parsing that can throw.
 - Use noun variable names without `get`, `build`, or `format` prefixes.
 - Avoid default exports.
-- Prefix Node.js built-in imports with `node:`.
+- Prefer Bun APIs over Node.js ones. Prefix Node.js built-in imports with `node:`.
 - Prefer `for` and `for...of` when iterating in hot paths.
 - Follow existing TypeScript, Vue, Hono, database, and test patterns.
 
@@ -35,7 +35,7 @@ Common types are `feat`, `fix`, `docs`, `refactor`, `test`, and `chore`.
 Run the complete verification suite:
 
 ```bash
-npm run check
+bun run check
 ```
 
 With the Docker development stack running, use:
