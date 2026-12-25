@@ -40,7 +40,7 @@ beforeEach(async () => {
 describe("progress service", () => {
   it("marks an in-progress video as most recently opened", async () => {
     const service = createProgressService(
-      createProgressRepository(database.connection, testProfileId),
+      createProgressRepository(database.orm, testProfileId),
       createLibraryApiRepository(database.connection, testProfileId),
     );
     await service.updateProgress("b".repeat(24), 25);
@@ -58,7 +58,7 @@ describe("progress service", () => {
 
   it("clamps positions and completes only through the completion action", async () => {
     const service = createProgressService(
-      createProgressRepository(database.connection, testProfileId),
+      createProgressRepository(database.orm, testProfileId),
       createLibraryApiRepository(database.connection, testProfileId),
     );
 
@@ -74,9 +74,20 @@ describe("progress service", () => {
     });
   });
 
+  it("keeps a completed video's position when playback continues", async () => {
+    const repository = createProgressRepository(database.orm, testProfileId);
+    await repository.completeVideo("b".repeat(24), 100);
+    await repository.savePosition("b".repeat(24), 10);
+
+    expect(database.orm.select().from(tables.progress).get()).toMatchObject({
+      position_seconds: 100,
+      completed: true,
+    });
+  });
+
   it("resets video and playlist progress", async () => {
     const service = createProgressService(
-      createProgressRepository(database.connection, testProfileId),
+      createProgressRepository(database.orm, testProfileId),
       createLibraryApiRepository(database.connection, testProfileId),
     );
     await service.updateProgress("b".repeat(24), 25);
@@ -89,7 +100,7 @@ describe("progress service", () => {
 
   it("ignores zero positions instead of erasing saved progress", async () => {
     const service = createProgressService(
-      createProgressRepository(database.connection, testProfileId),
+      createProgressRepository(database.orm, testProfileId),
       createLibraryApiRepository(database.connection, testProfileId),
     );
 
