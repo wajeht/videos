@@ -1,8 +1,10 @@
+import { eq } from "drizzle-orm";
 import fs from "node:fs/promises";
 import path from "node:path";
 
 import { describe, expect, it, vi } from "bun:test";
 
+import * as tables from "../db/schema.js";
 import { createConfiguration } from "../config.js";
 import type { Database } from "../db/db.js";
 import { createLibraryRepository } from "./library.repository.js";
@@ -36,7 +38,7 @@ async function createFixture(executor: ConversionExecutor) {
   });
   const database = await createTestDatabase(configuration);
   const now = new Date().toISOString();
-  await database.connection("playlists").insert({
+  await database.orm.insert(tables.playlists).values({
     id: "a".repeat(24),
     path: "playlist",
     title: "Playlist",
@@ -44,7 +46,7 @@ async function createFixture(executor: ConversionExecutor) {
     sort_order: 0,
   });
   for (const [index, id] of ["b".repeat(24), "c".repeat(24)].entries()) {
-    await database.connection("videos").insert({
+    await database.orm.insert(tables.videos).values({
       id,
       playlist_id: "a".repeat(24),
       path: `playlist/${index}.mkv`,
@@ -134,7 +136,11 @@ async function replaceVideo(fixture: Fixture, video: VideoRecord): Promise<Video
 
 async function waitForStatus(database: Database, videoId: string, status: string): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt++) {
-    const row = await database.connection("conversions").where({ video_id: videoId }).first();
+    const row = database.orm
+      .select()
+      .from(tables.conversions)
+      .where(eq(tables.conversions.video_id, videoId))
+      .get();
     if (row?.status === status) return;
     await new Promise((resolve) => setTimeout(resolve, 2));
   }

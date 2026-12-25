@@ -1,5 +1,7 @@
+import { eq, isNull } from "drizzle-orm";
 import { describe, expect, it, vi } from "bun:test";
 import { z } from "zod";
+import * as tables from "../db/schema.js";
 import { createApp, type AppType } from "../app.js";
 import { createConfiguration } from "../config.js";
 import { createTestContext } from "../test/resources.js";
@@ -76,7 +78,7 @@ describe("profiles", () => {
     const profiles = await context.profiles.listProfiles();
     expect(profiles).toHaveLength(1);
     expect(profiles[0]).toMatchObject({ role: "admin", isLocked: true });
-    expect(await context.database.connection("profile_settings")).toHaveLength(1);
+    expect(context.database.orm.select().from(tables.profileSettings).all()).toHaveLength(1);
   });
 
   it("requires app access, profile selection, and admin permission at their respective boundaries", async () => {
@@ -234,9 +236,13 @@ describe("profiles", () => {
       name: "Owner",
       role: "admin",
     });
-    await expect(
-      context.database.connection("profiles").where({ id: member.id }).update({ role: "admin" }),
-    ).rejects.toThrow("UNIQUE constraint failed: profiles.role");
+    expect(() =>
+      context.database.orm
+        .update(tables.profiles)
+        .set({ role: "admin" })
+        .where(eq(tables.profiles.id, member.id))
+        .run(),
+    ).toThrow("UNIQUE constraint failed: profiles.role");
     expect(
       (await context.profiles.listProfiles()).filter((profile) => profile.role === "admin"),
     ).toHaveLength(1);
@@ -250,11 +256,11 @@ describe("profiles", () => {
     const playlistId = "a".repeat(24);
     const firstVideo = "b".repeat(24);
     const secondVideo = "c".repeat(24);
-    await context.database
-      .connection("playlists")
-      .insert({ id: playlistId, path: "Playlist", title: "Playlist", sort_order: 0 });
+    await context.database.orm
+      .insert(tables.playlists)
+      .values({ id: playlistId, path: "Playlist", title: "Playlist", sort_order: 0 });
     for (const [index, id] of [firstVideo, secondVideo].entries()) {
-      await context.database.connection("videos").insert({
+      await context.database.orm.insert(tables.videos).values({
         id,
         playlist_id: playlistId,
         path: `Playlist/${index}.mp4`,
@@ -318,7 +324,11 @@ describe("profiles", () => {
     });
     await client.request(`/api/profiles/${member.id}`, "DELETE");
     expect(
-      await context.database.connection("profile_settings").where({ profile_id: member.id }),
+      context.database.orm
+        .select()
+        .from(tables.profileSettings)
+        .where(eq(tables.profileSettings.profile_id, member.id))
+        .all(),
     ).toEqual([]);
     expect((await other.request("/api/settings")).status).toBe(409);
   });
@@ -364,10 +374,11 @@ describe("profiles", () => {
     await client.request(`/api/profiles/${locked.id}/password`, "PUT", {
       password: "another-password",
     });
-    const storedSession = await context.database
-      .connection("auth_sessions")
-      .where({ profile_id: null })
-      .first();
+    const storedSession = context.database.orm
+      .select()
+      .from(tables.authSessions)
+      .where(isNull(tables.authSessions.profile_id))
+      .get()!;
     expect(
       await context.profilesRepository.selectProfile(
         storedSession.session_key,
@@ -457,23 +468,14 @@ describe("profiles", () => {
       expect((await other.select(profile.id, "wrong-password")).status).toBe(403);
     }
     expect((await other.select(profile.id, "member-password")).status).toBe(429);
-    await context.database
-      .connection("profile_unlock_attempts")
-      .where({ profile_id: profile.id })
-      .update({ reset_at: Date.now() - 1 });
+    await context.database.orm
+      .update(tables.profileUnlockAttempts)
+      .set({ reset_at: Date.now() - 1 });
     expect((await other.select(profile.id, "member-password")).status).toBe(200);
-    expect(
-      await context.database
-        .connection("profile_unlock_attempts")
-        .where({ profile_id: profile.id }),
-    ).toHaveLength(0);
+    expect(context.database.orm.select().from(tables.profileUnlockAttempts).all()).toHaveLength(0);
     expect((await other.select(profile.id, "wrong-password")).status).toBe(403);
     expect((await other.select(profile.id, "member-password")).status).toBe(200);
-    expect(
-      await context.database
-        .connection("profile_unlock_attempts")
-        .where({ profile_id: profile.id }),
-    ).toHaveLength(0);
+    expect(context.database.orm.select().from(tables.profileUnlockAttempts).all()).toHaveLength(0);
   });
 
   it("rate limits incorrect password guesses across sessions", async () => {

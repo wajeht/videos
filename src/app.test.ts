@@ -1,3 +1,4 @@
+import * as tables from "./db/schema.js";
 import { conversionGeneration } from "./media/conversion-source.js";
 import { selectTestAdmin, testAdminPassword } from "./test/auth.js";
 import fs from "node:fs/promises";
@@ -52,7 +53,7 @@ describe("application", () => {
     expect(invalidInput.status).toBe(400);
     expect(logError).not.toHaveBeenCalled();
 
-    await context.database.connection("profile_settings").update({ value: "invalid" });
+    await context.database.orm.update(tables.profileSettings).set({ value: "invalid" });
     const response = await app.request("/api/settings", { headers });
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({
@@ -90,7 +91,7 @@ describe("application", () => {
     await fs.writeFile(path.join(clientDirectory, "manifest.webmanifest"), "{}");
     const now = new Date().toISOString();
     const generation = conversionGeneration({ id: "b".repeat(24), modifiedAt: now, sizeBytes: 10 });
-    await context.database.connection("playlists").insert({
+    await context.database.orm.insert(tables.playlists).values({
       id: "a".repeat(24),
       path: "playlist",
       title: "Playlist",
@@ -98,7 +99,7 @@ describe("application", () => {
       cover_path: "playlist/cover.jpg",
       sort_order: 0,
     });
-    await context.database.connection("videos").insert({
+    await context.database.orm.insert(tables.videos).values({
       id: "b".repeat(24),
       playlist_id: "a".repeat(24),
       path: "playlist/video.mp4",
@@ -112,7 +113,7 @@ describe("application", () => {
       browser_compatible: true,
       modified_at: now,
     });
-    await context.database.connection("chapters").insert({
+    await context.database.orm.insert(tables.chapters).values({
       id: "c".repeat(24),
       video_id: "b".repeat(24),
       title: "Introduction",
@@ -222,7 +223,7 @@ describe("application", () => {
       "b".repeat(24),
       generation,
     );
-    await context.database.connection("conversions").insert({
+    await context.database.orm.insert(tables.conversions).values({
       video_id: "b".repeat(24),
       status: "converting",
       progress: 50,
@@ -256,10 +257,7 @@ describe("application", () => {
       },
     );
     expect(obsoleteHls.status).toBe(404);
-    await context.database
-      .connection("videos")
-      .where({ id: "b".repeat(24) })
-      .update({ size_bytes: 11 });
+    await context.database.orm.update(tables.videos).set({ size_bytes: 11 });
     const replacedHls = await app.request(
       `/hls/${"b".repeat(24)}/${generation}/${conversionPlaylistFilename}`,
       {
@@ -267,10 +265,7 @@ describe("application", () => {
       },
     );
     expect(replacedHls.status).toBe(404);
-    await context.database
-      .connection("videos")
-      .where({ id: "b".repeat(24) })
-      .update({ size_bytes: 10 });
+    await context.database.orm.update(tables.videos).set({ size_bytes: 10 });
 
     await app.request("/healthz");
     expect(logInfo).toHaveBeenCalledWith(
@@ -370,7 +365,7 @@ describe("application", () => {
     });
     expect(player.status).toBe(200);
     expect(await player.json()).toEqual({ kind: "direct", url: `/media/${"b".repeat(24)}` });
-    expect(await context.database.connection("progress")).toEqual([]);
+    expect(context.database.orm.select().from(tables.progress).all()).toEqual([]);
 
     const apiNotFound = await app.request("/api/does-not-exist", {
       headers: { cookie: cookie!, "x-profile-selection": selectionKey },

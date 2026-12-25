@@ -1,3 +1,5 @@
+import { eq, getTableColumns, isNotNull } from "drizzle-orm";
+import * as tables from "../db/schema.js";
 import { seedTestProfile, testProfileId } from "../test/resources.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -92,12 +94,13 @@ describe("media scanner", () => {
     });
 
     const status = await scanner.scanLibrary();
-    const playlist = await database.connection("playlists").select().first();
-    const videos = await database
-      .connection("videos")
-      .orderByRaw("playlist_id IS NOT NULL")
-      .orderBy("sort_order")
-      .select("title", "playlist_id", "playlist_section_id", "tags_json");
+    const playlist = database.orm.select().from(tables.playlists).get()!;
+    const { title, playlist_id, playlist_section_id, tags_json } = getTableColumns(tables.videos);
+    const videos = database.orm
+      .select({ title, playlist_id, playlist_section_id, tags_json })
+      .from(tables.videos)
+      .orderBy(isNotNull(playlist_id), tables.videos.sort_order)
+      .all();
 
     expect(status).toMatchObject({ status: "complete", playlistCount: 1, videoCount: 4 });
     expect(status.warnings).toEqual([
@@ -136,19 +139,14 @@ describe("media scanner", () => {
         tags_json: "[]",
       },
     ]);
-    await expect(database.connection("playlist_sections").pluck("title")).resolves.toEqual([
-      "Section",
+    expect(database.orm.select().from(tables.playlistSections).all()).toMatchObject([
+      { title: "Section" },
     ]);
-    await expect(database.connection("authors").orderBy("name").pluck("name")).resolves.toEqual([
-      "Playlist Author",
-      "Video Author",
-    ]);
-    await expect(
-      database.connection("playlist_authors").count({ count: "author_id" }).first(),
-    ).resolves.toMatchObject({ count: 1 });
-    await expect(
-      database.connection("video_authors").count({ count: "author_id" }).first(),
-    ).resolves.toMatchObject({ count: 1 });
+    expect(
+      database.orm.select().from(tables.authors).orderBy(tables.authors.name).all(),
+    ).toMatchObject([{ name: "Playlist Author" }, { name: "Video Author" }]);
+    expect(await database.orm.$count(tables.playlistAuthors)).toBe(1);
+    expect(await database.orm.$count(tables.videoAuthors)).toBe(1);
   });
 
   it("indexes cover.jpg playlists", async () => {
@@ -176,7 +174,7 @@ describe("media scanner", () => {
     });
 
     await scanner.scanLibrary();
-    const playlist = await database.connection("playlists").select("cover_path").first();
+    const playlist = database.orm.select().from(tables.playlists).get();
     expect(playlist).toMatchObject({ cover_path: "Playlist/cover.jpg" });
   });
 
@@ -202,8 +200,8 @@ describe("media scanner", () => {
     });
 
     await scanner.scanLibrary();
-    await expect(database.connection("playlists").pluck("cover_path")).resolves.toEqual([
-      "Playlist/playlist.jpg",
+    expect(database.orm.select().from(tables.playlists).all()).toMatchObject([
+      { cover_path: "Playlist/playlist.jpg" },
     ]);
   });
 
@@ -237,9 +235,9 @@ describe("media scanner", () => {
     });
 
     await scanner.scanLibrary();
-    const videos = await database.connection("videos").orderBy("title").select("id", "title");
-    const bare = videos.find((video: { title: string }) => video.title === "Bare");
-    const talk = videos.find((video: { title: string }) => video.title === "Talk");
+    const videos = database.orm.select().from(tables.videos).all();
+    const bare = videos.find((video) => video.title === "Bare")!;
+    const talk = videos.find((video) => video.title === "Talk")!;
     const index = await thumbnails.listThumbnailIndex();
 
     expect(generate).toHaveBeenCalledTimes(2);
@@ -296,7 +294,7 @@ describe("media scanner", () => {
     });
 
     await scanner.scanLibrary();
-    const playlist = await database.connection("playlists").select("id").first();
+    const playlist = database.orm.select().from(tables.playlists).get()!;
     const revision = (await playlistCovers.listPlaylistCoverIndex()).revisions.get(playlist.id)!;
 
     expect(generate).toHaveBeenCalledOnce();
@@ -366,16 +364,24 @@ describe("media scanner", () => {
       },
       { path: "Playlist/03 - Broken.mp4", message: "File is still copying" },
     ]);
-    const stable = await database.connection("videos").where({ title: "Stable" }).first();
-    const converted = await database.connection("videos").where({ title: "Converted" }).first();
-    await database.connection("progress").insert({
+    const stable = database.orm
+      .select()
+      .from(tables.videos)
+      .where(eq(tables.videos.title, "Stable"))
+      .get()!;
+    const converted = database.orm
+      .select()
+      .from(tables.videos)
+      .where(eq(tables.videos.title, "Converted"))
+      .get()!;
+    await database.orm.insert(tables.progress).values({
       profile_id: testProfileId,
       video_id: stable.id,
       position_seconds: 30,
       completed: false,
       updated_at: new Date().toISOString(),
     });
-    await database.connection("conversions").insert({
+    await database.orm.insert(tables.conversions).values({
       video_id: converted.id,
       status: "ready",
       progress: 100,
@@ -387,15 +393,19 @@ describe("media scanner", () => {
 
     await scanner.scanLibrary();
 
-    await expect(
-      database.connection("videos").where({ id: stable.id }).first(),
-    ).resolves.toBeTruthy();
-    await expect(
-      database.connection("progress").where({ video_id: stable.id }).first(),
-    ).resolves.toMatchObject({ position_seconds: 30 });
-    await expect(
-      database.connection("conversions").where({ video_id: converted.id }).first(),
-    ).resolves.toBeUndefined();
+    expect(
+      database.orm.select().from(tables.videos).where(eq(tables.videos.id, stable.id)).get(),
+    ).toBeTruthy();
+    expect(database.orm.select().from(tables.progress).all()).toMatchObject([
+      { video_id: stable.id, position_seconds: 30 },
+    ]);
+    expect(
+      database.orm
+        .select()
+        .from(tables.conversions)
+        .where(eq(tables.conversions.video_id, converted.id))
+        .get(),
+    ).toBeUndefined();
     expect(Object.fromEntries(probeCalls)).toEqual({
       "01 - Stable.mp4": 2,
       "02 - Converted.mp4": 2,
@@ -451,10 +461,11 @@ describe("media scanner", () => {
     });
 
     await scanner.scanLibrary();
-    const standaloneRow = await database
-      .connection("videos")
-      .where("path", "Standalone.mp4")
-      .first();
+    const standaloneRow = database.orm
+      .select()
+      .from(tables.videos)
+      .where(eq(tables.videos.path, "Standalone.mp4"))
+      .get()!;
     monitorStops.push(scanner.startMonitoring());
     await fs.writeFile(
       `${standalone}.json`,
@@ -571,8 +582,8 @@ describe("media scanner", () => {
     await fs.writeFile(path.join(playlistDirectory, "missing.jpg"), "cover");
     emitWatchEvent("Playlist/missing.jpg");
     await waitUntil(async () => scanner.scanStatus().warnings.length === 0);
-    await expect(database.connection("playlists").pluck("cover_path")).resolves.toEqual([
-      "Playlist/missing.jpg",
+    expect(database.orm.select().from(tables.playlists).all()).toMatchObject([
+      { cover_path: "Playlist/missing.jpg" },
     ]);
   });
 

@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import * as tables from "../db/schema.js";
 import { createConfiguration, type Configuration } from "../config.js";
 import { createContext, type AppContext } from "../context.js";
 import { createDatabase, type Database } from "../db/db.js";
@@ -48,7 +49,7 @@ export async function cleanupTestResources(): Promise<void> {
 export const testProfileId = "00000000-0000-4000-8000-000000000001";
 export async function seedTestProfile(database: Database): Promise<void> {
   const now = new Date().toISOString();
-  await database.connection("profiles").insert({
+  await database.orm.insert(tables.profiles).values({
     id: testProfileId,
     name: "Test",
     role: "member",
@@ -57,7 +58,7 @@ export async function seedTestProfile(database: Database): Promise<void> {
     created_at: now,
     updated_at: now,
   });
-  await database
-    .connection("profile_settings")
-    .insert({ profile_id: testProfileId, key: "library_page_size", value: "24", updated_at: now });
+  await database.orm
+    .insert(tables.profileSettings)
+    .values({ profile_id: testProfileId, key: "library_page_size", value: "24", updated_at: now });
 }

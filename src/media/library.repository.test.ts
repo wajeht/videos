@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 
+import * as tables from "../db/schema.js";
 import type { Database } from "../db/db.js";
 import { createTestDatabase } from "../test/resources.js";
 import { createLibraryRepository } from "./library.repository.js";
@@ -98,7 +99,7 @@ describe("library repository", () => {
 
     await repository.synchronizeLibrary(snapshot([video("video-a", 0)]));
 
-    await expect(database.connection("video_authors").select()).resolves.toEqual([]);
-    await expect(database.connection("authors").select()).resolves.toEqual([]);
+    expect(database.orm.select().from(tables.videoAuthors).all()).toEqual([]);
+    expect(database.orm.select().from(tables.authors).all()).toEqual([]);
   });
 });

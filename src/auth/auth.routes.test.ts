@@ -1,3 +1,4 @@
+import * as tables from "../db/schema.js";
 import { selectTestAdmin, testAdminPassword } from "../test/auth.js";
 import path from "node:path";
 
@@ -349,7 +350,7 @@ describe("password authentication", () => {
       app.request("/api/auth", jsonRequest("POST", { password: "wrong-videos-password" }));
     expect((await request()).status).toBe(401);
     expect((await request()).status).toBe(429);
-    await context.database.connection("auth_login_attempts").update({ reset_at: Date.now() - 1 });
+    await context.database.orm.update(tables.authLoginAttempts).set({ reset_at: Date.now() - 1 });
     expect((await request()).status).toBe(401);
     expect((await request()).status).toBe(429);
   });
@@ -410,7 +411,7 @@ describe("password authentication", () => {
     const staleLogin = await pendingLogin;
     expect(staleLogin.status).toBe(401);
     expect(staleLogin.headers.get("set-cookie")).toBeNull();
-    expect(await context.database.connection("auth_sessions")).toHaveLength(1);
+    expect(context.database.orm.select().from(tables.authSessions).all()).toHaveLength(1);
   });
 
   it("clears persisted failures after a successful login", async () => {
@@ -557,7 +558,7 @@ describe("password authentication", () => {
   it("treats short sign-in passwords as invalid credentials", async () => {
     const { app, context } = await testApp();
     const password = "short123";
-    await context.database.connection("auth_credentials").insert({
+    await context.database.orm.insert(tables.authCredentials).values({
       id: 1,
       password_hash: await hashPassword(password, "testing"),
     });

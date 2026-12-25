@@ -1,3 +1,5 @@
+import { eq } from "drizzle-orm";
+import * as tables from "../db/schema.js";
 import { seedTestProfile, testProfileId } from "../test/resources.js";
 import { beforeEach, describe, expect, it } from "bun:test";
 
@@ -17,7 +19,7 @@ const standaloneVideo = "e".repeat(24);
 beforeEach(async () => {
   database = await createTestDatabase();
   await seedTestProfile(database);
-  await database.connection("playlists").insert([
+  await database.orm.insert(tables.playlists).values([
     {
       id: playlistA,
       path: "Saved Collection",
@@ -35,16 +37,16 @@ beforeEach(async () => {
       sort_order: 1,
     },
   ]);
-  await database.connection("authors").insert([
+  await database.orm.insert(tables.authors).values([
     { id: "f".repeat(24), name: "Jane Smith", normalized_name: "jane smith" },
     { id: "1".repeat(24), name: "John Doe", normalized_name: "john doe" },
     { id: "2".repeat(24), name: "Guest", normalized_name: "guest" },
   ]);
-  await database.connection("playlist_authors").insert([
+  await database.orm.insert(tables.playlistAuthors).values([
     { playlist_id: playlistA, author_id: "f".repeat(24), sort_order: 0 },
     { playlist_id: playlistB, author_id: "1".repeat(24), sort_order: 0 },
   ]);
-  await database.connection("videos").insert([
+  await database.orm.insert(tables.videos).values([
     {
       id: videoA,
       path: "Saved Collection/Video.mp4",
@@ -90,7 +92,7 @@ beforeEach(async () => {
       modified_at: "2026-08-21T00:00:00.000Z",
     },
   ]);
-  await database.connection("video_authors").insert([
+  await database.orm.insert(tables.videoAuthors).values([
     { video_id: videoA, author_id: "2".repeat(24), sort_order: 0 },
     { video_id: standaloneVideo, author_id: "f".repeat(24), sort_order: 0 },
   ]);
@@ -134,7 +136,7 @@ describe("library service", () => {
   });
 
   it("counts playlist authors and tags by playlist in the playlists view", async () => {
-    await database.connection("videos").insert({
+    await database.orm.insert(tables.videos).values({
       id: "3".repeat(24),
       path: "Saved Collection/Second Video.mp4",
       playlist_id: playlistA,
@@ -180,7 +182,7 @@ describe("library service", () => {
   });
 
   it("fuzzy matches typos before applying search pagination", async () => {
-    await database.connection("videos").insert(
+    await database.orm.insert(tables.videos).values(
       Array.from({ length: 21 }, (_, index) => ({
         id: (index + 10).toString(16).padStart(24, "0"),
         path: `Closed ${index}.mp4`,
@@ -196,7 +198,7 @@ describe("library service", () => {
         modified_at: "2026-08-21T00:00:00.000Z",
       })),
     );
-    await database.connection("videos").insert({
+    await database.orm.insert(tables.videos).values({
       id: "9".repeat(24),
       path: "Close.mp4",
       title: "Close",
@@ -230,7 +232,7 @@ describe("library service", () => {
   });
 
   it("opens a playlist at its first unfinished video", async () => {
-    await database.connection("videos").insert({
+    await database.orm.insert(tables.videos).values({
       id: "4".repeat(24),
       path: "Saved Collection/Second.mp4",
       playlist_id: playlistA,
@@ -243,7 +245,7 @@ describe("library service", () => {
       browser_compatible: true,
       modified_at: "2026-08-21T00:00:00.000Z",
     });
-    await database.connection("progress").insert({
+    await database.orm.insert(tables.progress).values({
       profile_id: testProfileId,
       video_id: videoA,
       position_seconds: 100,
@@ -278,7 +280,7 @@ describe("library service", () => {
   });
 
   it("lists recent unfinished videos regardless of playlist", async () => {
-    await database.connection("progress").insert([
+    await database.orm.insert(tables.progress).values([
       {
         profile_id: testProfileId,
         video_id: videoA,
@@ -328,7 +330,7 @@ describe("library service", () => {
   });
 
   it("returns chapters and optional playlist context for a video", async () => {
-    await database.connection("chapters").insert({
+    await database.orm.insert(tables.chapters).values({
       id: "3".repeat(24),
       video_id: videoA,
       title: "Introduction",
@@ -363,9 +365,10 @@ describe("library service", () => {
   });
 
   it("keeps playlist covers off individual videos", async () => {
-    await database.connection("playlists").where({ id: playlistA }).update({
-      cover_path: "Saved Collection/cover.jpg",
-    });
+    await database.orm
+      .update(tables.playlists)
+      .set({ cover_path: "Saved Collection/cover.jpg" })
+      .where(eq(tables.playlists.id, playlistA));
     const service = createLibraryService(
       createLibraryApiRepository(database.connection, testProfileId),
       {

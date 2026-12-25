@@ -1,3 +1,4 @@
+import * as tables from "../db/schema.js";
 import { seedTestProfile, testProfileId } from "../test/resources.js";
 import { beforeEach, describe, expect, it } from "bun:test";
 
@@ -13,14 +14,14 @@ beforeEach(async () => {
   database = await createTestDatabase();
   await seedTestProfile(database);
   const now = new Date().toISOString();
-  await database.connection("playlists").insert({
+  await database.orm.insert(tables.playlists).values({
     id: "a".repeat(24),
     path: "playlist",
     title: "Playlist",
     description: "",
     sort_order: 0,
   });
-  await database.connection("videos").insert({
+  await database.orm.insert(tables.videos).values({
     id: "b".repeat(24),
     playlist_id: "a".repeat(24),
     path: "playlist/video.mp4",
@@ -43,17 +44,14 @@ describe("progress service", () => {
       createLibraryApiRepository(database.connection, testProfileId),
     );
     await service.updateProgress("b".repeat(24), 25);
-    await database
-      .connection("progress")
-      .where({ video_id: "b".repeat(24) })
-      .update({ updated_at: "2020-01-01T00:00:00.000Z" });
+    await database.orm.update(tables.progress).set({ updated_at: "2020-01-01T00:00:00.000Z" });
 
     expect(await service.openVideo("b".repeat(24))).toBe(true);
-    expect(await database.connection("progress").first()).toMatchObject({
+    expect(database.orm.select().from(tables.progress).get()).toMatchObject({
       position_seconds: 25,
-      completed: 0,
+      completed: false,
     });
-    expect((await database.connection("progress").first()).updated_at).not.toBe(
+    expect(database.orm.select().from(tables.progress).get()?.updated_at).not.toBe(
       "2020-01-01T00:00:00.000Z",
     );
   });
@@ -65,14 +63,14 @@ describe("progress service", () => {
     );
 
     expect(await service.updateProgress("b".repeat(24), 150)).toBe(true);
-    expect(await database.connection("progress").first()).toMatchObject({
+    expect(database.orm.select().from(tables.progress).get()).toMatchObject({
       position_seconds: 100,
-      completed: 0,
+      completed: false,
     });
     expect(await service.completeVideo("b".repeat(24))).toBe(true);
-    expect(await database.connection("progress").first()).toMatchObject({
+    expect(database.orm.select().from(tables.progress).get()).toMatchObject({
       position_seconds: 100,
-      completed: 1,
+      completed: true,
     });
   });
 
@@ -83,10 +81,10 @@ describe("progress service", () => {
     );
     await service.updateProgress("b".repeat(24), 25);
     await service.resetVideo("b".repeat(24));
-    expect(await database.connection("progress")).toHaveLength(0);
+    expect(database.orm.select().from(tables.progress).all()).toHaveLength(0);
     await service.updateProgress("b".repeat(24), 30);
     await service.resetPlaylist("a".repeat(24));
-    expect(await database.connection("progress")).toHaveLength(0);
+    expect(database.orm.select().from(tables.progress).all()).toHaveLength(0);
   });
 
   it("ignores zero positions instead of erasing saved progress", async () => {
@@ -97,13 +95,13 @@ describe("progress service", () => {
 
     await service.updateProgress("b".repeat(24), 25);
     await service.updateProgress("b".repeat(24), 0);
-    expect(await database.connection("progress").first()).toMatchObject({
+    expect(database.orm.select().from(tables.progress).get()).toMatchObject({
       position_seconds: 25,
-      completed: 0,
+      completed: false,
     });
 
     await service.resetVideo("b".repeat(24));
     await service.updateProgress("b".repeat(24), 0);
-    expect(await database.connection("progress")).toHaveLength(0);
+    expect(database.orm.select().from(tables.progress).all()).toHaveLength(0);
   });
 });
