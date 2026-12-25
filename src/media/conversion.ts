@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -9,7 +8,7 @@ import type { VideoRecord } from "./types.js";
 import { logCause, type Logger } from "../logger.js";
 import { hasErrorCode } from "../errors.js";
 import type { ConversionRepository, StoredConversion } from "./conversion.repository.js";
-import { ffmpegExecutable } from "./executables.js";
+import { ffmpegExecutable, runExecutable } from "./executables.js";
 import { resolveContainedPath } from "./path.js";
 import { conversionGeneration } from "./conversion-source.js";
 
@@ -52,15 +51,6 @@ export function planConversion(
   };
 }
 
-async function writeProgressAfter(
-  previousWrite: Promise<void>,
-  onProgress: (progress: number) => Promise<void>,
-  progress: number,
-): Promise<void> {
-  await previousWrite;
-  await onProgress(progress);
-}
-
 export function createFfmpegConversionExecutor(configuration: Configuration): ConversionExecutor {
   return async (video, onProgress, generation) => {
     const source = await resolveContainedPath(configuration.media.videosDirectory, video.path);
@@ -99,75 +89,60 @@ export function createFfmpegConversionExecutor(configuration: Configuration): Co
       }
     }
 
-    const arguments_ = [
-      "-v",
-      "error",
-      "-y",
-      ...hardwareInputArguments,
-      "-i",
-      source,
-      "-map",
-      "0:v:0",
-      "-map",
-      "0:a?",
-      ...videoCodecArguments,
-      ...audioCodecArguments,
-      "-f",
-      "hls",
-      "-hls_time",
-      "6",
-      "-hls_list_size",
-      "0",
-      "-hls_playlist_type",
-      "event",
-      "-hls_flags",
-      "independent_segments+temp_file",
-      "-hls_segment_filename",
-      path.join(outputDirectory, "segment-%05d.ts"),
-      "-progress",
-      "pipe:1",
-      "-nostats",
-      playlist,
-    ];
-
-    await new Promise<void>((resolve, reject) => {
-      const process = spawn(ffmpegExecutable, arguments_, {
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-      let stderr = "";
-      let output = "";
-      let lastProgress = 0;
-      let progressWrites = Promise.resolve();
-
-      process.stdout.setEncoding("utf8");
-      process.stdout.on("data", (chunk: string) => {
-        output += chunk;
-        const lines = output.split("\n");
-        output = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.startsWith("out_time_us=")) continue;
-          const microseconds = Number(line.slice("out_time_us=".length));
-          const progress = Math.min(
-            99,
-            Math.round((microseconds / 1_000_000 / Number(video.durationSeconds)) * 100),
-          );
-          if (progress >= lastProgress + 2) {
-            lastProgress = progress;
-            progressWrites = writeProgressAfter(progressWrites, onProgress, progress);
+    let output = "";
+    let lastProgress = 0;
+    await runExecutable(
+      [
+        ffmpegExecutable,
+        "-v",
+        "error",
+        "-y",
+        ...hardwareInputArguments,
+        "-i",
+        source,
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a?",
+        ...videoCodecArguments,
+        ...audioCodecArguments,
+        "-f",
+        "hls",
+        "-hls_time",
+        "6",
+        "-hls_list_size",
+        "0",
+        "-hls_playlist_type",
+        "event",
+        "-hls_flags",
+        "independent_segments+temp_file",
+        "-hls_segment_filename",
+        path.join(outputDirectory, "segment-%05d.ts"),
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        playlist,
+      ],
+      {
+        onOutput: async (chunk) => {
+          output += chunk;
+          const lines = output.split("\n");
+          output = lines.pop() ?? "";
+          for (const line of lines) {
+            if (!line.startsWith("out_time_us=")) continue;
+            const microseconds = Number(line.slice("out_time_us=".length));
+            const progress = Math.min(
+              99,
+              Math.round((microseconds / 1_000_000 / Number(video.durationSeconds)) * 100),
+            );
+            if (progress >= lastProgress + 2) {
+              lastProgress = progress;
+              await onProgress(progress);
+            }
           }
-        }
-      });
-      process.stderr.setEncoding("utf8");
-      process.stderr.on("data", (chunk: string) => {
-        stderr = `${stderr}${chunk}`.slice(-8_000);
-      });
-      process.on("error", reject);
-      process.on("close", async (code) => {
-        await progressWrites;
-        if (code === 0) resolve();
-        else reject(new Error(stderr.trim() || `FFmpeg exited with code ${code}`));
-      });
-    });
+        },
+      },
+    );
   };
 }
 

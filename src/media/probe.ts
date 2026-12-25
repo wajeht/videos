@@ -1,12 +1,8 @@
-import { execFile } from "node:child_process";
 import path from "node:path";
-import { promisify } from "node:util";
 
 import { z } from "zod";
 
-import { ffprobeExecutable } from "./executables.js";
-
-const execFileAsync = promisify(execFile);
+import { ffprobeExecutable, runExecutable } from "./executables.js";
 
 export const videoExtensions = new Set([
   ".mp4",
@@ -61,10 +57,15 @@ function isBrowserCompatible(
 }
 
 export async function probeVideo(filename: string): Promise<VideoProbe> {
-  const { stdout } = await execFileAsync(
-    ffprobeExecutable,
-    ["-v", "error", "-show_format", "-show_streams", "-of", "json", filename],
-    { encoding: "utf8", maxBuffer: 5 * 1024 * 1024, timeout: 30_000 },
+  let stdout = "";
+  await runExecutable(
+    [ffprobeExecutable, "-v", "error", "-show_format", "-show_streams", "-of", "json", filename],
+    {
+      timeoutMilliseconds: 30_000,
+      onOutput: async (chunk) => {
+        stdout += chunk;
+      },
+    },
   );
   const output = probeOutputSchema.parse(JSON.parse(stdout));
   const videoStream = output.streams?.find((stream) => stream.codec_type === "video");

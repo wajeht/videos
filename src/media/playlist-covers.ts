@@ -1,21 +1,18 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 
 import { z } from "zod";
 
 import type { Configuration } from "../config.js";
 import { hasErrorCode } from "../errors.js";
 import { logCause, type Logger } from "../logger.js";
-import { ffmpegExecutable } from "./executables.js";
+import { ffmpegExecutable, runExecutable } from "./executables.js";
 import { mapLimit } from "./map-limit.js";
 import { resolveContainedPath } from "./path.js";
 import type { PlaylistRecord } from "./types.js";
 
-const execFileAsync = promisify(execFile);
 const playlistCoverConcurrency = 2;
 const playlistIdPattern = /^[a-f0-9]{24}$/;
 
@@ -60,9 +57,9 @@ export function playlistCoverPath(directory: string, playlistId: string, revisio
 
 export async function generatePlaylistCover(source: string, destination: string): Promise<void> {
   await fs.mkdir(path.dirname(destination), { recursive: true });
-  await execFileAsync(
-    ffmpegExecutable,
+  await runExecutable(
     [
+      ffmpegExecutable,
       "-v",
       "error",
       "-i",
@@ -77,7 +74,7 @@ export async function generatePlaylistCover(source: string, destination: string)
       "-y",
       destination,
     ],
-    { timeout: 60_000 },
+    { timeoutMilliseconds: 60_000 },
   );
 }
 
