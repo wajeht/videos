@@ -202,12 +202,19 @@ describe("application", () => {
     await expect(regenerationStatus.json()).resolves.toEqual({ status: "complete", revision: 1 });
 
     logInfo.mockClear();
-    const response = await app.request(`/media/${"b".repeat(24)}`, {
-      headers: { range: "bytes=2-5", cookie: cookie!, "x-profile-selection": selectionKey },
-    });
+    await using server = Bun.serve({ port: 0, fetch: app.fetch });
+    const requestRange = (range: string) =>
+      fetch(new URL(`/media/${"b".repeat(24)}`, server.url), {
+        headers: { range, cookie: cookie!, "x-profile-selection": selectionKey },
+      });
+    const response = await requestRange("bytes=2-5");
     expect(response.status).toBe(206);
+    expect(response.headers.get("accept-ranges")).toBe("bytes");
     expect(response.headers.get("content-range")).toBe("bytes 2-5/10");
     expect(await response.text()).toBe("2345");
+    const unsatisfiable = await requestRange("bytes=10-");
+    expect(unsatisfiable.status).toBe(416);
+    expect(unsatisfiable.headers.get("content-range")).toBe("bytes */10");
     expect(logInfo).not.toHaveBeenCalled();
 
     const videoHlsDirectory = path.join(

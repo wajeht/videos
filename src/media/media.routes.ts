@@ -1,7 +1,4 @@
-import { createReadStream } from "node:fs";
-import fs from "node:fs/promises";
 import path from "node:path";
-import { Readable } from "node:stream";
 
 import { zValidator } from "@hono/zod-validator";
 import { Hono, type Context } from "hono";
@@ -14,7 +11,6 @@ import { playlistParametersSchema, videoParametersSchema } from "../library/libr
 import { conversionPlaylistFilename, hlsDirectory } from "./conversion.js";
 import { resolveContainedPath } from "./path.js";
 import { playlistCoverRelativePath, playlistCoversDirectory } from "./playlist-covers.js";
-import { parseByteRange, type ByteRange } from "./range.js";
 import {
   chapterThumbnailRelativePath,
   thumbnailRelativePath,
@@ -44,21 +40,6 @@ const videoContentTypes = new Map([
   [".mpg", "video/mpeg"],
 ]);
 
-// Larger reads than Node's 64 KiB default cut the per-chunk overhead of streaming video.
-const videoChunkBytes = 256 * 1024;
-
-function createFileBody(
-  filename: string,
-  options?: { start?: number; end?: number; highWaterMark?: number },
-): ReadableStream {
-  // SAFETY: Node and DOM declare the same web ReadableStream runtime with incompatible ambient types.
-  return Readable.toWeb(createReadStream(filename, options)) as ReadableStream;
-}
-
-function createVideoBody(filename: string, range?: ByteRange): ReadableStream {
-  return createFileBody(filename, { ...range, highWaterMark: videoChunkBytes });
-}
-
 function coverContentType(filename: string): string {
   const extension = path.extname(filename).toLowerCase();
   if (extension === ".png") return "image/png";
@@ -73,12 +54,12 @@ function thumbnailRevision(value: string | undefined): number | null {
 }
 
 async function sendCoverImage(c: Context, filename: string): Promise<Response> {
-  const statistics = await fs.stat(filename);
+  const file = Bun.file(filename);
+  await file.stat();
   c.header("Content-Type", coverContentType(filename));
-  c.header("Content-Length", String(statistics.size));
   c.header("Cache-Control", "private, max-age=31536000, immutable");
   c.header("Vary", "Cookie");
-  return c.body(createFileBody(filename));
+  return c.body(file);
 }
 
 async function trySendCover(
@@ -105,27 +86,15 @@ export function createMediaRouter(context: AppContext) {
       context.configuration.media.videosDirectory,
       video.path,
     );
-    const statistics = await fs.stat(filename);
-    const contentType =
-      videoContentTypes.get(path.extname(filename).toLowerCase()) ?? "application/octet-stream";
-    c.header("Accept-Ranges", "bytes");
-    c.header("Content-Type", contentType);
+    const file = Bun.file(filename);
+    await file.stat();
+    c.header(
+      "Content-Type",
+      videoContentTypes.get(path.extname(filename).toLowerCase()) ?? "application/octet-stream",
+    );
     c.header("Cache-Control", "private, no-store");
-
-    try {
-      const range = parseByteRange(c.req.header("range"), statistics.size);
-      if (!range) {
-        c.header("Content-Length", String(statistics.size));
-        return c.body(createVideoBody(filename));
-      }
-      c.header("Content-Range", `bytes ${range.start}-${range.end}/${statistics.size}`);
-      c.header("Content-Length", String(range.end - range.start + 1));
-      return c.body(createVideoBody(filename, range), 206);
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-      c.header("Content-Range", `bytes */${statistics.size}`);
-      return c.body(null, 416);
-    }
+    // Bun.serve answers Range requests for files.
+    return c.body(file);
   });
 
   app.get(
@@ -211,18 +180,19 @@ export function createMediaRouter(context: AppContext) {
       )
         return c.body(null, 404);
       try {
-        const file = await resolveContainedPath(
-          path.join(hlsDirectory(context.configuration.media.dataDirectory), videoId, generation),
-          filename,
+        const file = Bun.file(
+          await resolveContainedPath(
+            path.join(hlsDirectory(context.configuration.media.dataDirectory), videoId, generation),
+            filename,
+          ),
         );
-        const statistics = await fs.stat(file);
+        await file.stat();
         c.header(
           "Content-Type",
           filename.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t",
         );
         c.header("Cache-Control", "private, no-store");
-        c.header("Content-Length", String(statistics.size));
-        return c.body(createVideoBody(file));
+        return c.body(file);
       } catch (error) {
         if (hasErrorCode(error, "ENOENT")) return c.body(null, 404);
         throw error;
