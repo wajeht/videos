@@ -24,7 +24,7 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: "npm start",
+    command: "bun run start",
     url: "http://127.0.0.1:4173/healthz",
     reuseExistingServer: false,
     timeout: 30_000,

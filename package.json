@@ -7,26 +7,26 @@
   "type": "module",
   "main": "dist/server/src/server.js",
   "scripts": {
-    "dev": "concurrently --kill-others --names API,WEB --prefix-colors green,cyan \"npm run dev:server\" \"npm run dev:client\"",
+    "dev": "concurrently --kill-others --names API,WEB --prefix-colors green,cyan \"bun run dev:server\" \"bun run dev:client\"",
     "dev:server": "APP_ENV=development node --watch --env-file-if-exists=.env --import=tsx src/server.ts",
     "dev:client": "node --env-file-if-exists=.env ./node_modules/vite/bin/vite.js --config vite.config.ts",
     "start": "APP_ENV=production node --env-file-if-exists=.env dist/server/src/server.js",
-    "build": "rm -rf ./dist && npm run build:server && npm run build:client",
+    "build": "rm -rf ./dist && bun run build:server && bun run build:client",
     "build:server": "tsc -p tsconfig.server.json",
     "build:client": "vite build --config vite.config.ts",
-    "typecheck": "npm run typecheck:server && npm run typecheck:server-test && npm run typecheck:client && npm run typecheck:pwa",
+    "typecheck": "bun run typecheck:server && bun run typecheck:server-test && bun run typecheck:client && bun run typecheck:pwa",
     "typecheck:server": "tsc -p tsconfig.server.json --noEmit",
     "typecheck:server-test": "tsc -p tsconfig.server-test.json --noEmit",
     "typecheck:client": "vue-tsc -p tsconfig.client.json --noEmit",
     "typecheck:pwa": "tsc -p tsconfig.pwa.json --noEmit",
     "test": "vitest run",
     "test:pwa:install": "playwright install --with-deps chromium",
-    "test:pwa": "npm run build && playwright test",
+    "test:pwa": "bun run build && playwright test",
     "test:watch": "vitest",
     "lint": "oxlint .",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run test:pwa",
+    "check": "bun run typecheck && bun run lint && bun run format:check && bun run test && bun run test:pwa",
     "db:migrate": "APP_ENV=development node --env-file-if-exists=.env --import=tsx src/db/migrate.ts"
   },
   "dependencies": {
@@ -69,8 +69,7 @@
     "typescript": "$typescript"
   },
   "engines": {
-    "node": ">=24.0.0 <27",
-    "npm": ">=11.0.0"
+    "bun": ">=1.5.0"
   },
-  "packageManager": "npm@12.2.3"
+  "packageManager": "bun@1.5.0"
 }
