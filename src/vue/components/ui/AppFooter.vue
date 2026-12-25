@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const appVersion = __APP_VERSION__;
+import { appVersion } from "@/app-version.js";
 </script>
 
 <template>
