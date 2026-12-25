@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "bun:test";
-import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { createApp, type AppType } from "../app.js";
 import { createConfiguration } from "../config.js";
@@ -430,7 +429,7 @@ describe("profiles", () => {
     const verification = new Promise<boolean>((resolve) => {
       releaseVerification = resolve;
     });
-    const compare = vi.spyOn(bcrypt, "compare").mockImplementation(() => verification);
+    const compare = vi.spyOn(Bun.password, "verify").mockImplementation(() => verification);
     let blocked = 0;
     const requests = Array.from({ length: 7 }, async () => {
       const response = await other.select(profile.id, "wrong-password");

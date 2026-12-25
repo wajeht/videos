@@ -1,7 +1,7 @@
 import { selectTestAdmin, testAdminPassword } from "../test/auth.js";
 import path from "node:path";
 
-import bcrypt from "bcryptjs";
+import { hashPassword } from "./password.js";
 import { describe, expect, it, vi } from "bun:test";
 
 import { createApp } from "../app.js";
@@ -319,7 +319,7 @@ describe("password authentication", () => {
     const verification = new Promise<boolean>((resolve) => {
       releaseVerification = resolve;
     });
-    const compare = vi.spyOn(bcrypt, "compare").mockImplementation(() => verification);
+    const compare = vi.spyOn(Bun.password, "verify").mockImplementation(() => verification);
     let blocked = 0;
     const requests = Array.from({ length: 4 }, async () => {
       const response = await app.request(
@@ -372,13 +372,15 @@ describe("password authentication", () => {
     const resume = new Promise<void>((resolve) => {
       resumeVerification = resolve;
     });
-    const originalCompare = bcrypt.compare;
-    const compare = vi.spyOn(bcrypt, "compare").mockImplementationOnce(async (password, hash) => {
-      const matches = await originalCompare(password, hash);
-      markVerified();
-      await resume;
-      return matches;
-    });
+    const originalCompare = Bun.password.verify;
+    const compare = vi
+      .spyOn(Bun.password, "verify")
+      .mockImplementationOnce(async (password, hash) => {
+        const matches = await originalCompare(password, hash);
+        markVerified();
+        await resume;
+        return matches;
+      });
     const pendingLogin = app.request(
       "/api/auth",
       jsonRequest("POST", { password: "test-videos-password" }),
@@ -557,7 +559,7 @@ describe("password authentication", () => {
     const password = "short123";
     await context.database.connection("auth_credentials").insert({
       id: 1,
-      password_hash: await bcrypt.hash(password, 4),
+      password_hash: await hashPassword(password, "testing"),
     });
 
     expect(await context.auth.isPasswordValid(password)).toBe(false);

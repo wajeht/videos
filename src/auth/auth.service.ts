@@ -1,10 +1,9 @@
 import { profilePasswordSchema } from "../profiles/profiles.schema.js";
 import crypto from "node:crypto";
 
-import bcrypt from "bcryptjs";
-
 import type { Configuration } from "../config.js";
 import type { AttemptReservation, AuthRepository } from "./auth.repository.js";
+import { hashPassword } from "./password.js";
 
 export const MIN_PASSWORD_LENGTH = 15;
 
@@ -77,12 +76,18 @@ export function createAuthService(
 
     async isPasswordValid(password: string): Promise<boolean> {
       const hash = await repository.getPasswordHash();
-      return Boolean(hash) && hasValidPasswordLength(password) && bcrypt.compare(password, hash!);
+      return (
+        Boolean(hash) && hasValidPasswordLength(password) && Bun.password.verify(password, hash!)
+      );
     },
 
     async signIn(password) {
       const hash = await repository.getPasswordHash();
-      if (!hash || !hasValidPasswordLength(password) || !(await bcrypt.compare(password, hash))) {
+      if (
+        !hash ||
+        !hasValidPasswordLength(password) ||
+        !(await Bun.password.verify(password, hash))
+      ) {
         return null;
       }
       const now = Date.now();
@@ -104,7 +109,7 @@ export function createAuthService(
         }
       }
       const created = await repository.setupCredentials(
-        await bcrypt.hash(password, configuration.app.env === "testing" ? 4 : 12),
+        await hashPassword(password, configuration.app.env),
       );
       return created ? { ok: true } : { ok: false, reason: "already_configured" };
     },
@@ -121,7 +126,7 @@ export function createAuthService(
         return { ok: false, reason: "invalid" };
       const created = await repository.setupAdminProfile(
         name.trim(),
-        await bcrypt.hash(password, configuration.app.env === "testing" ? 4 : 12),
+        await hashPassword(password, configuration.app.env),
       );
       return created ? { ok: true } : { ok: false, reason: "already_configured" };
     },
@@ -132,14 +137,11 @@ export function createAuthService(
       if (
         !hasValidPasswordLength(currentPassword) ||
         !hasValidPasswordLength(newPassword) ||
-        !(await bcrypt.compare(currentPassword, hash))
+        !(await Bun.password.verify(currentPassword, hash))
       ) {
         return { ok: false, reason: "invalid" };
       }
-      const passwordHash = await bcrypt.hash(
-        newPassword,
-        configuration.app.env === "testing" ? 4 : 12,
-      );
+      const passwordHash = await hashPassword(newPassword, configuration.app.env);
       const { token, session } = newSession(Date.now());
       const changed = await repository.changePasswordHash(hash, passwordHash, session);
       return changed ? { ok: true, session: token } : { ok: false, reason: "invalid" };
