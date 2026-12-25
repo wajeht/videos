@@ -2,6 +2,12 @@ import regexp from "eslint-plugin-regexp";
 import sonarjs from "eslint-plugin-sonarjs";
 import { defineConfig } from "oxlint";
 
+const moduleMocks = [
+  { object: "mock", property: "module" },
+  { object: "vi", property: "mock" },
+  { object: "vi", property: "module" },
+].map((mock) => ({ ...mock, message: "Pass a test implementation through a real interface." }));
+
 export default defineConfig({
   ignorePatterns: [
     ".agent/**",
@@ -17,7 +23,7 @@ export default defineConfig({
     ".windsurf/**",
     "tools/oxlint/anti-slop/**",
   ],
-  plugins: ["eslint", "typescript", "unicorn", "oxc", "import", "node", "promise", "vitest"],
+  plugins: ["eslint", "typescript", "unicorn", "oxc", "import", "node", "promise"],
   jsPlugins: [
     {
       name: "anti-slop",
@@ -36,14 +42,11 @@ export default defineConfig({
     ...regexp.configs["flat/recommended"].rules,
     ...sonarjs.configs.recommended.rules,
     complexity: "error",
+    "no-restricted-properties": ["error", ...moduleMocks],
     "sonarjs/unused-import": "off",
-    "vitest/require-mock-type-parameters": "off",
-    "vitest/require-to-throw-message": "off",
-    "vitest/valid-expect": "off",
     "anti-slop/no-chained-type-assertions": "error",
     "anti-slop/no-conditional-empty-object-spread": "error",
     "anti-slop/no-known-value-widening": "error",
-    "anti-slop/no-module-mocking": "error",
     "anti-slop/no-object-parameters": "error",
     "anti-slop/no-reflect-apply": "error",
     "anti-slop/no-reflect-get": "error",
