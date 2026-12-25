@@ -1,0 +1,19 @@
+diff --git a/dist/api/syncChannel.js b/dist/api/syncChannel.js
+index a6c04fb011db431381d39e8182c6aecb486cde3c..deb2c8e6f4f9a11e8f3ac7390c477ed5148e969d 100644
+--- a/dist/api/syncChannel.js
++++ b/dist/api/syncChannel.js
+@@ -140,6 +140,14 @@ export class SyncRpcChannel {
+             this.writeFd = fd;
+             this.pipeFd = fd;
+         }
++        else if (process.versions.bun) {
++            // Bun has no `_handle` on a child's stdio, but gives the file descriptors of extra pipes.
++            this.child = Bun.spawn(["/bin/sh", "-c", 'exec "$@" <&3 >&4 3<&- 4>&-', "sh", exe, ...args], {
++                stdio: ["ignore", "ignore", "inherit", "pipe", "pipe"],
++            });
++            this.writeFd = this.child.stdio[3];
++            this.readFd = this.child.stdio[4];
++        }
+         else {
+             // POSIX: use stdio pipe file descriptors directly.
+             this.child = spawn(exe, args, {

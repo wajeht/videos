@@ -43,6 +43,8 @@ bun run start         # Start the production build
 
 `bun run check` runs the whole suite. `bun check` runs Bun's type checker only when it has `--no-script`, because the package script has the same name.
 
+The Vue type mapper talks to TypeScript through an API that needs Node.js internals. `patches/typescript@7.1.2.patch` makes that API work on Bun, so no Node.js is needed. `bun install` applies it.
+
 ## Docker Development
 
 Build and start the development stack:
