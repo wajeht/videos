@@ -35,6 +35,7 @@ await Bun.build({
   minify: true,
   compile: {
     aot: true,
+    trim: true,
     autoloadDotenv: true,
     assets: [clientDirectory, "src/db/migrations"],
     outfile: "dist/videos",
