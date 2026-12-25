@@ -15,17 +15,13 @@ beforeEach(async () => {
 
 describe("settings service", () => {
   it("loads the default library page size", async () => {
-    const service = createSettingsService(
-      createSettingsRepository(database.connection, testProfileId),
-    );
+    const service = createSettingsService(createSettingsRepository(database.orm, testProfileId));
 
     await expect(service.getSettings()).resolves.toEqual({ libraryPageSize: 24 });
   });
 
   it("updates the library page size", async () => {
-    const service = createSettingsService(
-      createSettingsRepository(database.connection, testProfileId),
-    );
+    const service = createSettingsService(createSettingsRepository(database.orm, testProfileId));
 
     await expect(service.updateSettings({ libraryPageSize: 48 })).resolves.toEqual({
       libraryPageSize: 48,

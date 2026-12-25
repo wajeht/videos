@@ -1,33 +1,39 @@
-import type { Knex } from "knex";
+import { and, eq } from "drizzle-orm";
 
-interface SettingRow {
-  profile_id: string;
-  key: string;
-  value: string;
-  updated_at: string;
-}
+import type { DatabaseConnection } from "../db/db.js";
+import { profileSettings } from "../db/schema.js";
 
 export interface SettingsRepository {
   getValue(key: string): Promise<string>;
   setValue(key: string, value: string): Promise<void>;
 }
 
-export function createSettingsRepository(database: Knex, profileId: string): SettingsRepository {
+export function createSettingsRepository(
+  database: DatabaseConnection,
+  profileId: string,
+): SettingsRepository {
+  const isSetting = (key: string) =>
+    and(eq(profileSettings.profile_id, profileId), eq(profileSettings.key, key));
+
   return {
     async getValue(key) {
-      const row = await database<SettingRow>("profile_settings")
-        .select("value")
-        .where({ profile_id: profileId, key })
-        .first();
+      const row = database
+        .select({ value: profileSettings.value })
+        .from(profileSettings)
+        .where(isSetting(key))
+        .get();
       if (!row) throw new Error(`Missing setting: ${key}`);
       return row.value;
     },
 
     async setValue(key, value) {
-      const updated = await database("profile_settings")
-        .where({ profile_id: profileId, key })
-        .update({ value, updated_at: new Date().toISOString() });
-      if (updated !== 1) throw new Error(`Missing setting: ${key}`);
+      const updated = database
+        .update(profileSettings)
+        .set({ value, updated_at: new Date().toISOString() })
+        .where(isSetting(key))
+        .returning({ key: profileSettings.key })
+        .get();
+      if (!updated) throw new Error(`Missing setting: ${key}`);
     },
   };
 }

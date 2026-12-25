@@ -74,9 +74,7 @@ export async function createContext(
       profileId,
       libraryCatalog,
     );
-    const settings = createSettingsService(
-      createSettingsRepository(database.connection, profileId),
-    );
+    const settings = createSettingsService(createSettingsRepository(database.orm, profileId));
     const library = createLibraryService(libraryRepository, settings, thumbnails, playlistCovers);
     const progress = createProgressService(
       createProgressRepository(database.connection, profileId),

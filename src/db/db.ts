@@ -10,8 +10,10 @@ import type { Configuration } from "../config.js";
 import type { Logger } from "../logger.js";
 import { createKnex } from "./knex.js";
 
+export type DatabaseConnection = BunSQLiteDatabase;
+
 export interface Database {
-  orm: BunSQLiteDatabase;
+  orm: DatabaseConnection;
   connection: Knex;
   close(): Promise<void>;
 }
