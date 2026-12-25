@@ -11,7 +11,6 @@ describe("createConfiguration", () => {
     expect(configuration.media.dataDirectory).toBe(path.resolve("data"));
     expect(configuration.media.videosDirectory).toBe("/Volumes/plex/videos");
     expect(configuration.app.port).toBe(80);
-    expect(configuration.app.vuePort).toBe(3000);
     expect(configuration.auth.trustedProxies).toEqual([]);
   });
 
@@ -29,7 +28,6 @@ describe("createConfiguration", () => {
     const configuration = createConfiguration({
       APP_ENV: "production",
       APP_PORT: "3000",
-      APP_VUE_PORT: "5173",
       DATA_DIR: "/data",
       VIDEOS_DIR: "/videos",
       SESSION_SECRET: "production-session-secret-1234567890",
@@ -38,7 +36,6 @@ describe("createConfiguration", () => {
     expect(configuration.media.dataDirectory).toBe("/data");
     expect(configuration.media.videosDirectory).toBe("/videos");
     expect(configuration.app.port).toBe(3000);
-    expect(configuration.app.vuePort).toBe(5173);
   });
 
   it("requires an explicit session secret in production", () => {

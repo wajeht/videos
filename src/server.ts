@@ -1,6 +1,11 @@
-import { createApp } from "./app.js";
+import { createApp, servicePrefixes, type AppType } from "./app.js";
 import { createContext, type AppContext } from "./context.js";
 import { logCause } from "./logger.js";
+
+export interface DevelopmentClient {
+  client: Bun.HTMLBundle;
+  publicFiles: Record<string, Bun.BunFile>;
+}
 
 export interface ServerInfo {
   server: Bun.Server<undefined>;
@@ -38,9 +43,26 @@ function scheduleStartupTasks(context: AppContext): Promise<void> {
   });
 }
 
-export function startServer(context: AppContext): ServerInfo {
+/** Lets Bun bundle the client on request, and leaves the service paths to the application. */
+function developmentOptions(app: AppType, { client, publicFiles }: DevelopmentClient) {
+  const handleRequest = (request: Request, server: Bun.Server<undefined>) =>
+    app.fetch(request, server);
+  const serviceRoutes = Object.fromEntries(
+    servicePrefixes.flatMap((prefix) => [
+      [prefix, handleRequest],
+      [`${prefix}/*`, handleRequest],
+    ]),
+  );
+  return {
+    development: { hmr: true },
+    routes: { ...publicFiles, ...serviceRoutes, "/*": client },
+  };
+}
+
+export function startServer(context: AppContext, development?: DevelopmentClient): ServerInfo {
   const app = createApp(context);
   const server = Bun.serve({
+    ...(development && developmentOptions(app, development)),
     fetch: app.fetch,
     hostname: context.configuration.app.host,
     port: context.configuration.app.port,
@@ -70,10 +92,10 @@ export async function stopServer(info: ServerInfo): Promise<void> {
   info.context.database.close();
 }
 
-async function runApplication(): Promise<void> {
+export async function runApplication(development?: DevelopmentClient): Promise<void> {
   process.title = "videos";
   const context = await createContext();
-  const info = startServer(context);
+  const info = startServer(context, development);
   let stopping = false;
   const stopApplication = async (signal: string) => {
     if (stopping) return;

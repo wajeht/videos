@@ -5,7 +5,6 @@ import { Hono } from "hono";
 import { compress } from "hono/compress";
 import { csrf } from "hono/csrf";
 import { requestId } from "hono/request-id";
-import { proxy } from "hono/proxy";
 import { secureHeaders } from "hono/secure-headers";
 import { trimTrailingSlash } from "hono/trailing-slash";
 
@@ -14,7 +13,7 @@ import type { AppContext } from "./context.js";
 import { createMediaRouter } from "./media/media.routes.js";
 import { createMiddleware } from "./middleware.js";
 
-const servicePrefixes = ["/api", "/media", "/covers", "/hls", "/healthz"];
+export const servicePrefixes = ["/api", "/media", "/covers", "/hls", "/healthz"];
 
 function isServicePath(requestPath: string): boolean {
   return servicePrefixes.some(
@@ -40,8 +39,7 @@ export function createApp(context: AppContext, clientDirectory = path.resolve("d
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", "data:", "blob:"],
         mediaSrc: ["'self'", "blob:"],
-        connectSrc:
-          context.configuration.app.env === "development" ? ["'self'", "ws:"] : ["'self'"],
+        connectSrc: ["'self'"],
         objectSrc: ["'none'"],
         frameAncestors: ["'none'"],
         baseUri: ["'self'"],
@@ -76,21 +74,6 @@ export function createApp(context: AppContext, clientDirectory = path.resolve("d
       if (isServicePath(c.req.path) || path.extname(c.req.path)) return next();
       c.header("Cache-Control", "no-cache");
       return serveStatic({ path: path.join(clientDirectory, "index.html") })(c, next);
-    });
-  } else if (context.configuration.app.env === "development") {
-    routedApp.all("*", (c, next) => {
-      if (isServicePath(c.req.path)) return next();
-      const target = new URL(c.req.url);
-      target.protocol = "http:";
-      target.hostname = "127.0.0.1";
-      target.port = String(context.configuration.app.vuePort);
-      return proxy(target, {
-        raw: c.req.raw,
-        headers: {
-          ...c.req.header(),
-          host: `localhost:${context.configuration.app.vuePort}`,
-        },
-      });
     });
   }
 
