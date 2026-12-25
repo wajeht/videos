@@ -1,31 +1,53 @@
+import { Database as SqliteDatabase } from "bun:sqlite";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import knex, { type Knex } from "knex";
+import { drizzle, type BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import type { Knex } from "knex";
 
 import type { Configuration } from "../config.js";
 import type { Logger } from "../logger.js";
-import { createKnexConfig } from "./knexfile.js";
+import { createKnex } from "./knex.js";
 
 export interface Database {
+  orm: BunSQLiteDatabase;
   connection: Knex;
   close(): Promise<void>;
+}
+
+const migrationsFolder = path.join(import.meta.dir, "migrations");
+
+function openSqlite(filename: string): SqliteDatabase {
+  const sqlite = new SqliteDatabase(filename);
+  sqlite.run("PRAGMA foreign_keys = ON");
+  if (filename !== ":memory:") sqlite.run("PRAGMA journal_mode = WAL");
+  sqlite.run("PRAGMA synchronous = NORMAL");
+  sqlite.run("PRAGMA busy_timeout = 30000");
+  sqlite.run("PRAGMA cache_size = -32000");
+  sqlite.run("PRAGMA temp_store = MEMORY");
+  return sqlite;
 }
 
 export async function createDatabase(
   configuration: Configuration,
   logger: Logger,
 ): Promise<Database> {
-  if (configuration.database.filename !== ":memory:") {
-    await fs.mkdir(path.dirname(configuration.database.filename), { recursive: true });
-  }
+  const { filename } = configuration.database;
+  if (filename !== ":memory:") await fs.mkdir(path.dirname(filename), { recursive: true });
 
-  const connection = knex(createKnexConfig(configuration));
-  const [batch, migrations] = await connection.migrate.latest();
-  logger.info("Database ready", { batch, migrations });
+  const sqlite = openSqlite(filename);
+  const orm = drizzle(sqlite);
+  migrate(orm, { migrationsFolder });
+  logger.info("Database ready");
 
+  const connection = createKnex(sqlite);
   return {
+    orm,
     connection,
-    close: () => connection.destroy(),
+    async close() {
+      await connection.destroy();
+      sqlite.close();
+    },
   };
 }
