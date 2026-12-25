@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { BlockList, isIP, SocketAddress } from "node:net";
+import { BlockList, isIP } from "node:net";
 
 import type { HttpBindings } from "@hono/node-server";
 import type { Context } from "hono";
@@ -9,12 +9,14 @@ import type { Configuration } from "../config.js";
 function normalizedAddress(address: string): string | null {
   const family = isIP(address);
   if (!family || address.includes("%")) return null;
-  const normalized = new SocketAddress({
-    address,
-    family: family === 4 ? "ipv4" : "ipv6",
-  }).address;
-  const mapped = normalized.slice(7);
-  return normalized.startsWith("::ffff:") && isIP(mapped) === 4 ? mapped : normalized;
+  if (family === 4) return address;
+  // URL canonicalizes IPv6. Bun's SocketAddress returns its input unchanged.
+  const canonical = new URL(`http://[${address}]`).hostname.slice(1, -1);
+  const mapped = /^::ffff:([\da-f]{1,4}):([\da-f]{1,4})$/.exec(canonical);
+  if (!mapped) return canonical;
+  const high = Number.parseInt(mapped[1]!, 16);
+  const low = Number.parseInt(mapped[2]!, 16);
+  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
 }
 
 function trustedProxyList(proxies: string[]): BlockList {
