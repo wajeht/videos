@@ -7,12 +7,12 @@ on:
 
 jobs:
   check:
-    uses: wajeht/workflows/.forgejo/workflows/node.yml@56c22746fb2f854b7082301eb2bf795b4ceb9606
+    uses: wajeht/workflows/.forgejo/workflows/bun.yml@56c22746fb2f854b7082301eb2bf795b4ceb9606
     with:
       scripts: typecheck lint format:check test
 
   browser:
-    uses: wajeht/workflows/.forgejo/workflows/node.yml@56c22746fb2f854b7082301eb2bf795b4ceb9606
+    uses: wajeht/workflows/.forgejo/workflows/bun.yml@56c22746fb2f854b7082301eb2bf795b4ceb9606
     with:
       scripts: test:pwa:install test:pwa
 
