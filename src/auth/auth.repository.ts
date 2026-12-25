@@ -1,5 +1,8 @@
+import { and, eq, lt, lte, or } from "drizzle-orm";
+
+import type { DatabaseConnection, DatabaseExecutor } from "../db/db.js";
+import { authCredentials, authLoginAttempts, authSessions, profiles } from "../db/schema.js";
 import { insertProfile } from "../profiles/profiles.repository.js";
-import type { Knex } from "knex";
 
 const credentialsId = 1;
 
@@ -37,131 +40,147 @@ export interface AuthRepository {
   deleteExpiredSessions(idleCutoff: number, absoluteCutoff: number): Promise<void>;
 }
 
-async function insertSession(database: Knex, session: StoredSession): Promise<void> {
-  await database("auth_sessions").insert({
-    session_key: session.sessionKey,
-    created_at: session.createdAt,
-    active_at: session.activeAt,
-    profile_id: session.profileId,
-    profile_selection_key: session.profileSelectionKey,
-  });
+function insertSession(database: DatabaseExecutor, session: StoredSession): void {
+  database
+    .insert(authSessions)
+    .values({
+      session_key: session.sessionKey,
+      created_at: session.createdAt,
+      active_at: session.activeAt,
+      profile_id: session.profileId,
+      profile_selection_key: session.profileSelectionKey,
+    })
+    .run();
 }
 
-export function createAuthRepository(database: Knex): AuthRepository {
+function isCurrentPassword(passwordHash: string) {
+  return and(
+    eq(authCredentials.id, credentialsId),
+    eq(authCredentials.password_hash, passwordHash),
+  );
+}
+
+export function createAuthRepository(database: DatabaseConnection): AuthRepository {
   return {
-    async getPasswordHash(): Promise<string | null> {
-      const credentials = await database("auth_credentials")
-        .where({ id: credentialsId })
-        .first<{ password_hash: string }>();
+    async getPasswordHash() {
+      const credentials = database
+        .select()
+        .from(authCredentials)
+        .where(eq(authCredentials.id, credentialsId))
+        .get();
       return credentials?.password_hash ?? null;
     },
 
     async setupCredentials(passwordHash) {
-      return database.transaction(async (transaction) => {
-        if (await transaction("auth_credentials").first()) return false;
-        await transaction("auth_credentials").insert({
-          id: credentialsId,
-          password_hash: passwordHash,
-        });
-        return true;
-      });
+      const created = database
+        .insert(authCredentials)
+        .values({ id: credentialsId, password_hash: passwordHash })
+        .onConflictDoNothing()
+        .returning({ id: authCredentials.id })
+        .get();
+      return created !== undefined;
     },
 
     async isAdminConfigured() {
-      return Boolean(await database("profiles").where({ role: "admin" }).first());
+      const admin = database.select().from(profiles).where(eq(profiles.role, "admin")).get();
+      return admin !== undefined;
     },
 
     async setupAdminProfile(name, passwordHash) {
-      return database.transaction(async (transaction) => {
-        if (await transaction("profiles").first()) return false;
-        await insertProfile(transaction, { name, role: "admin" }, passwordHash);
+      return database.transaction((transaction) => {
+        if (transaction.select().from(profiles).get()) return false;
+        insertProfile(transaction, { name, role: "admin" }, passwordHash);
         return true;
       });
     },
 
     async changePasswordHash(expectedHash, passwordHash, session) {
-      return database.transaction(async (transaction) => {
-        const updated = await transaction("auth_credentials")
-          .where({ id: credentialsId, password_hash: expectedHash })
-          .update({ password_hash: passwordHash });
-        if (updated !== 1) return false;
-        await transaction("auth_sessions").delete();
-        await insertSession(transaction, session);
+      return database.transaction((transaction) => {
+        const updated = transaction
+          .update(authCredentials)
+          .set({ password_hash: passwordHash })
+          .where(isCurrentPassword(expectedHash))
+          .returning({ id: authCredentials.id })
+          .get();
+        if (!updated) return false;
+        transaction.delete(authSessions).run();
+        insertSession(transaction, session);
         return true;
       });
     },
 
     async reserveLoginAttempt(clientKey, now, windowMs, maxAttempts) {
-      return database.transaction(async (transaction) => {
-        await transaction("auth_login_attempts").where("reset_at", "<=", now).delete();
-        const current = await transaction("auth_login_attempts")
-          .where({ client_key: clientKey })
-          .first<{ failures: number; reset_at: number }>();
-        const resetAt = current ? Number(current.reset_at) : now + windowMs;
-        if (current && current.failures >= maxAttempts) return { allowed: false, resetAt };
+      return database.transaction((transaction) => {
+        transaction.delete(authLoginAttempts).where(lte(authLoginAttempts.reset_at, now)).run();
+        const current = transaction
+          .select()
+          .from(authLoginAttempts)
+          .where(eq(authLoginAttempts.client_key, clientKey))
+          .get();
+        const resetAt = current?.reset_at ?? now + windowMs;
+        const failures = (current?.failures ?? 0) + 1;
+        if (failures > maxAttempts) return { allowed: false, resetAt };
 
-        await transaction("auth_login_attempts")
-          .insert({
-            client_key: clientKey,
-            failures: (current?.failures ?? 0) + 1,
-            reset_at: resetAt,
-          })
-          .onConflict("client_key")
-          .merge();
+        transaction
+          .insert(authLoginAttempts)
+          .values({ client_key: clientKey, failures, reset_at: resetAt })
+          .onConflictDoUpdate({ target: authLoginAttempts.client_key, set: { failures } })
+          .run();
         return { allowed: true };
       });
     },
 
-    async clearLoginFailures(clientKey: string): Promise<void> {
-      await database("auth_login_attempts").where({ client_key: clientKey }).delete();
+    async clearLoginFailures(clientKey) {
+      database.delete(authLoginAttempts).where(eq(authLoginAttempts.client_key, clientKey)).run();
     },
 
     async createSession(session, passwordHash) {
-      return database.transaction(async (transaction) => {
-        const credentials = await transaction("auth_credentials")
-          .where({ id: credentialsId, password_hash: passwordHash })
-          .first();
+      return database.transaction((transaction) => {
+        const credentials = transaction
+          .select()
+          .from(authCredentials)
+          .where(isCurrentPassword(passwordHash))
+          .get();
         if (!credentials) return false;
-        await insertSession(transaction, session);
+        insertSession(transaction, session);
         return true;
       });
     },
 
-    async getSession(sessionKey: string): Promise<StoredSession | null> {
-      const session = await database("auth_sessions").where({ session_key: sessionKey }).first<{
-        active_at: number;
-        created_at: number;
-        session_key: string;
-        profile_id: string | null;
-        profile_selection_key: string | null;
-      }>();
-      return session
-        ? {
-            activeAt: Number(session.active_at),
-            createdAt: Number(session.created_at),
-            sessionKey: session.session_key,
-            profileId: session.profile_id,
-            profileSelectionKey: session.profile_selection_key,
-          }
-        : null;
+    async getSession(sessionKey) {
+      const session = database
+        .select({
+          activeAt: authSessions.active_at,
+          createdAt: authSessions.created_at,
+          sessionKey: authSessions.session_key,
+          profileId: authSessions.profile_id,
+          profileSelectionKey: authSessions.profile_selection_key,
+        })
+        .from(authSessions)
+        .where(eq(authSessions.session_key, sessionKey))
+        .get();
+      return session ?? null;
     },
 
-    async updateSessionActivity(sessionKey: string, activeAt: number): Promise<void> {
-      await database("auth_sessions")
-        .where({ session_key: sessionKey })
-        .andWhere("active_at", "<", activeAt)
-        .update({ active_at: activeAt });
+    async updateSessionActivity(sessionKey, activeAt) {
+      database
+        .update(authSessions)
+        .set({ active_at: activeAt })
+        .where(and(eq(authSessions.session_key, sessionKey), lt(authSessions.active_at, activeAt)))
+        .run();
     },
 
-    async deleteSession(sessionKey: string): Promise<void> {
-      await database("auth_sessions").where({ session_key: sessionKey }).delete();
+    async deleteSession(sessionKey) {
+      database.delete(authSessions).where(eq(authSessions.session_key, sessionKey)).run();
     },
 
-    async deleteExpiredSessions(idleCutoff: number, absoluteCutoff: number): Promise<void> {
-      await database("auth_sessions")
-        .where("active_at", "<", idleCutoff)
-        .orWhere("created_at", "<", absoluteCutoff)
-        .delete();
+    async deleteExpiredSessions(idleCutoff, absoluteCutoff) {
+      database
+        .delete(authSessions)
+        .where(
+          or(lt(authSessions.active_at, idleCutoff), lt(authSessions.created_at, absoluteCutoff)),
+        )
+        .run();
     },
   };
 }

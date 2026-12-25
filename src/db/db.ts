@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { drizzle, type BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
+import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import type { Knex } from "knex";
 
 import type { Configuration } from "../config.js";
@@ -11,6 +12,8 @@ import type { Logger } from "../logger.js";
 import { createKnex } from "./knex.js";
 
 export type DatabaseConnection = BunSQLiteDatabase;
+/** A connection or an open transaction. Transactions are synchronous, so they never await. */
+export type DatabaseExecutor = BaseSQLiteDatabase<"sync", void>;
 
 export interface Database {
   orm: DatabaseConnection;

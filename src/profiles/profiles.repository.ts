@@ -1,17 +1,14 @@
 import crypto from "node:crypto";
-import type { Knex } from "knex";
+
+import { and, eq, lte, max } from "drizzle-orm";
+
+import type { DatabaseConnection, DatabaseExecutor } from "../db/db.js";
+import { authSessions, profiles, profileSettings, profileUnlockAttempts } from "../db/schema.js";
 import type { ProfileDto, UpdateProfileInput } from "./profiles.schema.js";
 import type { AttemptReservation } from "../auth/auth.repository.js";
 
-export interface ProfileRow {
-  id: string;
-  name: string;
-  role: ProfileDto["role"];
-  password_hash: string | null;
-  sort_order: number;
-  created_at: string;
-  updated_at: string;
-}
+export type ProfileRow = typeof profiles.$inferSelect;
+
 export function profileDto(row: ProfileRow): ProfileDto {
   return {
     id: row.id,
@@ -41,15 +38,16 @@ function mutationPermission(
   return "ok";
 }
 
-export async function insertProfile(
-  database: Knex,
+export function insertProfile(
+  database: DatabaseExecutor,
   input: Pick<ProfileDto, "name" | "role">,
   passwordHash: string | null,
-): Promise<ProfileDto> {
+): ProfileDto {
   const now = new Date().toISOString();
-  const last = await database<ProfileRow>("profiles")
-    .max<{ order: number | null }>("sort_order as order")
-    .first();
+  const last = database
+    .select({ order: max(profiles.sort_order) })
+    .from(profiles)
+    .get();
   const row: ProfileRow = {
     id: crypto.randomUUID(),
     name: input.name,
@@ -59,36 +57,38 @@ export async function insertProfile(
     created_at: now,
     updated_at: now,
   };
-  await database("profiles").insert(row);
-  await database("profile_settings").insert({
-    profile_id: row.id,
-    key: "library_page_size",
-    value: "24",
-    updated_at: now,
-  });
+  database.insert(profiles).values(row).run();
+  database
+    .insert(profileSettings)
+    .values({ profile_id: row.id, key: "library_page_size", value: "24", updated_at: now })
+    .run();
   return profileDto(row);
 }
 
-export function createProfilesRepository(database: Knex) {
+function getProfile(database: DatabaseExecutor, id: string): ProfileRow | undefined {
+  return database.select().from(profiles).where(eq(profiles.id, id)).get();
+}
+
+export function createProfilesRepository(database: DatabaseConnection) {
   return {
     async listProfiles(): Promise<ProfileDto[]> {
-      return (await database<ProfileRow>("profiles").orderBy("sort_order").orderBy("id")).map(
-        profileDto,
-      );
+      return database
+        .select()
+        .from(profiles)
+        .orderBy(profiles.sort_order, profiles.id)
+        .all()
+        .map(profileDto);
     },
     async findProfile(id: string): Promise<ProfileRow | undefined> {
-      return database<ProfileRow>("profiles").where({ id }).first();
+      return getProfile(database, id);
     },
     async createProfile(
       actorId: string,
       input: UpdateProfileInput,
       passwordHash: string | null,
     ): Promise<ProfileDto | null> {
-      return database.transaction(async (transaction) => {
-        const actor = await transaction<ProfileRow>("profiles")
-          .where({ id: actorId, role: "admin" })
-          .first();
-        if (!actor) return null;
+      return database.transaction((transaction) => {
+        if (getProfile(transaction, actorId)?.role !== "admin") return null;
         return insertProfile(transaction, { name: input.name, role: "member" }, passwordHash);
       });
     },
@@ -97,52 +97,59 @@ export function createProfilesRepository(database: Knex) {
       id: string,
       mutation: ProfileMutation,
     ): Promise<ProfileMutationResult> {
-      return database.transaction(async (transaction) => {
-        const actor = await transaction<ProfileRow>("profiles").where({ id: actorId }).first();
-        const target = await transaction<ProfileRow>("profiles").where({ id }).first();
+      return database.transaction((transaction) => {
+        const actor = getProfile(transaction, actorId);
+        const target = getProfile(transaction, id);
         if (!actor) return "forbidden";
         if (!target) return "not_found";
         const permission = mutationPermission(actor, target, mutation);
         if (permission !== "ok") return permission;
         if (mutation.kind === "delete") {
-          await transaction("profiles").where({ id }).delete();
+          transaction.delete(profiles).where(eq(profiles.id, id)).run();
           return "ok";
         }
         if (mutation.kind === "password") {
-          await transaction("auth_sessions")
-            .where({ profile_id: id })
-            .update({ profile_id: null, profile_selection_key: null });
+          transaction
+            .update(authSessions)
+            .set({ profile_id: null, profile_selection_key: null })
+            .where(eq(authSessions.profile_id, id))
+            .run();
         }
         const changes =
           mutation.kind === "password"
             ? { password_hash: mutation.passwordHash }
-            : {
-                name: mutation.input.name,
-              };
-        await transaction("profiles")
-          .where({ id })
-          .update({ ...changes, updated_at: new Date().toISOString() });
+            : { name: mutation.input.name };
+        transaction
+          .update(profiles)
+          .set({ ...changes, updated_at: new Date().toISOString() })
+          .where(eq(profiles.id, id))
+          .run();
         return "ok";
       });
     },
     async selectProfile(sessionKey: string, profile: ProfileRow): Promise<boolean> {
-      return database.transaction(async (transaction) => {
+      return database.transaction((transaction) => {
         // Recheck the lock after password verification in case another session changed it.
-        const current = await transaction<ProfileRow>("profiles").where({ id: profile.id }).first();
+        const current = getProfile(transaction, profile.id);
         if (!current || current.password_hash !== profile.password_hash) return false;
-        const updated = await transaction("auth_sessions")
-          .where({ session_key: sessionKey })
-          .update({
+        const updated = transaction
+          .update(authSessions)
+          .set({
             profile_id: profile.id,
             profile_selection_key: crypto.randomBytes(24).toString("hex"),
-          });
-        return updated === 1;
+          })
+          .where(eq(authSessions.session_key, sessionKey))
+          .returning({ key: authSessions.session_key })
+          .get();
+        return updated !== undefined;
       });
     },
     async clearProfile(sessionKey: string): Promise<void> {
-      await database("auth_sessions")
-        .where({ session_key: sessionKey })
-        .update({ profile_id: null, profile_selection_key: null });
+      database
+        .update(authSessions)
+        .set({ profile_id: null, profile_selection_key: null })
+        .where(eq(authSessions.session_key, sessionKey))
+        .run();
     },
     async reserveUnlockAttempt(
       profileId: string,
@@ -151,30 +158,41 @@ export function createProfilesRepository(database: Knex) {
       windowMs: number,
       maxAttempts: number,
     ): Promise<AttemptReservation> {
-      return database.transaction(async (transaction) => {
-        await transaction("profile_unlock_attempts").where("reset_at", "<=", now).delete();
-        const current = await transaction("profile_unlock_attempts")
-          .where({ profile_id: profileId, client_key: clientKey })
-          .first<{ failures: number; reset_at: number }>();
-        const resetAt = current ? Number(current.reset_at) : now + windowMs;
-        if (current && current.failures >= maxAttempts) return { allowed: false, resetAt };
-        await transaction("profile_unlock_attempts")
-          .insert({
-            profile_id: profileId,
-            client_key: clientKey,
-            failures: (current?.failures ?? 0) + 1,
-            reset_at: resetAt,
+      return database.transaction((transaction) => {
+        transaction
+          .delete(profileUnlockAttempts)
+          .where(lte(profileUnlockAttempts.reset_at, now))
+          .run();
+        const current = transaction
+          .select()
+          .from(profileUnlockAttempts)
+          .where(isUnlockAttempt(profileId, clientKey))
+          .get();
+        const resetAt = current?.reset_at ?? now + windowMs;
+        const failures = (current?.failures ?? 0) + 1;
+        if (failures > maxAttempts) return { allowed: false, resetAt };
+        transaction
+          .insert(profileUnlockAttempts)
+          .values({ profile_id: profileId, client_key: clientKey, failures, reset_at: resetAt })
+          .onConflictDoUpdate({
+            target: [profileUnlockAttempts.profile_id, profileUnlockAttempts.client_key],
+            set: { failures },
           })
-          .onConflict(["profile_id", "client_key"])
-          .merge();
+          .run();
         return { allowed: true };
       });
     },
     async clearUnlockFailures(profileId: string, clientKey: string): Promise<void> {
-      await database("profile_unlock_attempts")
-        .where({ profile_id: profileId, client_key: clientKey })
-        .delete();
+      database.delete(profileUnlockAttempts).where(isUnlockAttempt(profileId, clientKey)).run();
     },
   };
 }
+
+function isUnlockAttempt(profileId: string, clientKey: string) {
+  return and(
+    eq(profileUnlockAttempts.profile_id, profileId),
+    eq(profileUnlockAttempts.client_key, clientKey),
+  );
+}
+
 export type ProfilesRepository = ReturnType<typeof createProfilesRepository>;

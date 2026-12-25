@@ -59,14 +59,14 @@ export async function createContext(
   const logger = createLogger();
   await fs.mkdir(configuration.media.dataDirectory, { recursive: true });
   const database = await createDatabase(configuration, logger);
-  const auth = createAuthService(createAuthRepository(database.connection), configuration);
+  const auth = createAuthService(createAuthRepository(database.orm), configuration);
   const libraryCatalog = createLibraryCatalog(createLibraryCatalogRepository(database.connection));
   const scannerLibraryRepository = createLibraryRepository(database.connection, () =>
     libraryCatalog.invalidate(),
   );
   const playlistCovers = createPlaylistCoverCache({ configuration, logger });
   const thumbnails = createThumbnailCache({ configuration, logger });
-  const profilesRepository = createProfilesRepository(database.connection);
+  const profilesRepository = createProfilesRepository(database.orm);
   const profiles = createProfilesService(profilesRepository, configuration);
   function forProfile(profileId: string) {
     const libraryRepository = createLibraryApiRepository(
