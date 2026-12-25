@@ -98,8 +98,7 @@ export function createConfiguration(environment: NodeJS.ProcessEnv = process.env
       qsvDevice: parsed.QSV_DEVICE,
     },
     database: {
-      filename:
-        parsed.APP_ENV === "testing" ? ":memory:" : path.join(dataDirectory, "videos.sqlite"),
+      filename: parsed.APP_ENV === "testing" ? ":memory:" : path.join(dataDirectory, "videos.db"),
     },
     auth: {
       sessionSecret: parsed.SESSION_SECRET ?? "videos-development-session-secret-change-me",

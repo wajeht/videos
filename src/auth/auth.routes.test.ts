@@ -27,7 +27,7 @@ async function testApp(
   const configuration = options.dataDirectory
     ? {
         ...baseConfiguration,
-        database: { filename: path.join(options.dataDirectory, "videos.sqlite") },
+        database: { filename: path.join(options.dataDirectory, "videos.db") },
       }
     : baseConfiguration;
   const context = await createTestContext(configuration);
