@@ -29,3 +29,14 @@ await Bun.build({
   external: ["/*.ico", "/*.png", "/*.svg", "/*.webmanifest"],
   plugins: [createVuePlugin({ styles: true }), tailwindPlugin],
 });
+
+await Bun.build({
+  entrypoints: ["src/server.ts"],
+  minify: true,
+  compile: {
+    aot: true,
+    autoloadDotenv: true,
+    assets: [clientDirectory, "src/db/migrations"],
+    outfile: "dist/videos",
+  },
+});

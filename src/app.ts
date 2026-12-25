@@ -21,7 +21,10 @@ function isServicePath(requestPath: string): boolean {
   );
 }
 
-export function createApp(context: AppContext, clientDirectory = path.resolve("dist/client")) {
+export function createApp(
+  context: AppContext,
+  clientDirectory = path.join(import.meta.dir, "../dist/client"),
+) {
   const app = new Hono();
   const middleware = createMiddleware(context.logger, context.configuration.app.env);
 
