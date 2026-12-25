@@ -1,5 +1,3 @@
-// @vitest-environment happy-dom
-
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";

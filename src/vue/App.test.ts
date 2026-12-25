@@ -1,5 +1,3 @@
-// @vitest-environment happy-dom
-
 import { flushPromises, mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, describe, expect, it, vi } from "bun:test";

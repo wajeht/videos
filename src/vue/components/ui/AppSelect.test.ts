@@ -1,5 +1,3 @@
-// @vitest-environment happy-dom
-
 import { mount } from "@vue/test-utils";
 import { defineComponent, ref } from "vue";
 import { describe, expect, it } from "bun:test";

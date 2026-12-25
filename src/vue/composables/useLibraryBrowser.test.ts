@@ -1,5 +1,3 @@
-// @vitest-environment happy-dom
-
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { createApp, effectScope, isReadonly } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";

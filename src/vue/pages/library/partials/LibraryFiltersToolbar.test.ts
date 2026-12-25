@@ -1,5 +1,3 @@
-// @vitest-environment happy-dom
-
 import { DOMWrapper, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "bun:test";
 

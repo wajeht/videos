@@ -1,5 +1,3 @@
-// @vitest-environment happy-dom
-
 import { mount, RouterLinkStub } from "@vue/test-utils";
 import { describe, expect, it } from "bun:test";
 

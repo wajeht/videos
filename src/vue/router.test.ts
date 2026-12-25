@@ -1,5 +1,3 @@
-// @vitest-environment happy-dom
-
 import type { RouteLocationNormalized } from "vue-router";
 import { describe, expect, it } from "bun:test";
 

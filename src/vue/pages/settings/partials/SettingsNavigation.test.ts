@@ -1,5 +1,3 @@
-// @vitest-environment happy-dom
-
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { flushPromises, mount } from "@vue/test-utils";
 import { reactive } from "vue";
