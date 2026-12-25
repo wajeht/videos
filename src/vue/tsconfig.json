@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.client.json",
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./*"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.vue", "../app.ts"],
+  "exclude": ["**/*.browser.test.ts"]
+}
