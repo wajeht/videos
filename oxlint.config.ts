@@ -17,7 +17,7 @@ export default defineConfig({
     ".windsurf/**",
     "tools/oxlint/anti-slop/**",
   ],
-  plugins: ["eslint", "typescript", "unicorn", "oxc", "import", "node", "promise", "vitest", "vue"],
+  plugins: ["eslint", "typescript", "unicorn", "oxc", "import", "node", "promise", "vitest"],
   jsPlugins: [
     {
       name: "anti-slop",
