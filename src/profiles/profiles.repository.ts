@@ -21,11 +21,7 @@ export function profileDto(row: ProfileRow): ProfileDto {
   };
 }
 export type ProfileMutationResult =
-  | "ok"
-  | "forbidden"
-  | "not_found"
-  | "admin_required"
-  | "password_required";
+  "ok" | "forbidden" | "not_found" | "admin_required" | "password_required";
 export type ProfileMutation =
   | { kind: "details"; input: UpdateProfileInput }
   | { kind: "password"; passwordHash: string | null }

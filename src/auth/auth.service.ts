@@ -21,8 +21,7 @@ export type PasswordResult =
   | { ok: true }
   | { ok: false; reason: "invalid" | "not_configured" | "already_configured" | "setup_disabled" };
 export type PasswordChangeResult =
-  | { ok: true; session: string }
-  | { ok: false; reason: "invalid" | "not_configured" };
+  { ok: true; session: string } | { ok: false; reason: "invalid" | "not_configured" };
 
 export interface AuthService {
   isPasswordConfigured(): Promise<boolean>;

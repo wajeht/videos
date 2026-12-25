@@ -24,8 +24,8 @@
     "test:pwa": "bun run build && playwright test",
     "test:watch": "vitest",
     "lint": "oxlint .",
-    "format": "oxfmt --write .",
-    "format:check": "oxfmt --check .",
+    "format": "bun fmt",
+    "format:check": "bun fmt --check",
     "check": "bun run typecheck && bun run lint && bun run format:check && bun run test && bun run test:pwa",
     "db:migrate": "APP_ENV=development node --env-file-if-exists=.env --import=tsx src/db/migrate.ts"
   },
@@ -56,7 +56,6 @@
     "eslint-plugin-regexp": "3.3.3",
     "eslint-plugin-sonarjs": "4.2.3",
     "happy-dom": "21.0.4",
-    "oxfmt": "0.84.0",
     "oxlint": "1.99.0",
     "tailwindcss": "4.3.5",
     "tsx": "4.23.16",
