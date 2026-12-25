@@ -16,6 +16,7 @@ export type DatabaseConnection = BunSQLiteDatabase;
 export type DatabaseExecutor = BaseSQLiteDatabase<"sync", void>;
 
 export interface Database {
+  sqlite: SqliteDatabase;
   orm: DatabaseConnection;
   connection: Knex;
   close(): Promise<void>;
@@ -48,6 +49,7 @@ export async function createDatabase(
 
   const connection = createKnex(sqlite);
   return {
+    sqlite,
     orm,
     connection,
     async close() {

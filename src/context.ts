@@ -61,7 +61,7 @@ export async function createContext(
   const database = await createDatabase(configuration, logger);
   const auth = createAuthService(createAuthRepository(database.orm), configuration);
   const libraryCatalog = createLibraryCatalog(createLibraryCatalogRepository(database.connection));
-  const scannerLibraryRepository = createLibraryRepository(database.connection, () =>
+  const scannerLibraryRepository = createLibraryRepository(database.orm, () =>
     libraryCatalog.invalidate(),
   );
   const playlistCovers = createPlaylistCoverCache({ configuration, logger });

@@ -88,7 +88,7 @@ describe("media scanner", () => {
     await seedTestProfile(database);
     const scanner = createScanner({
       configuration,
-      repository: createLibraryRepository(database.connection),
+      repository: createLibraryRepository(database.orm),
       logger: createLogger(),
       probe: async (filename) => probeResult((await fs.stat(filename)).size),
     });
@@ -168,7 +168,7 @@ describe("media scanner", () => {
     await seedTestProfile(database);
     const scanner = createScanner({
       configuration,
-      repository: createLibraryRepository(database.connection),
+      repository: createLibraryRepository(database.orm),
       logger: createLogger(),
       probe: async (filename) => probeResult((await fs.stat(filename)).size),
     });
@@ -194,7 +194,7 @@ describe("media scanner", () => {
     await seedTestProfile(database);
     const scanner = createScanner({
       configuration,
-      repository: createLibraryRepository(database.connection),
+      repository: createLibraryRepository(database.orm),
       logger: createLogger(),
       probe: async (filename) => probeResult((await fs.stat(filename)).size),
     });
@@ -228,7 +228,7 @@ describe("media scanner", () => {
     });
     const scanner = createScanner({
       configuration,
-      repository: createLibraryRepository(database.connection),
+      repository: createLibraryRepository(database.orm),
       logger: createLogger(),
       probe: async (filename) => probeResult((await fs.stat(filename)).size),
       thumbnails,
@@ -287,7 +287,7 @@ describe("media scanner", () => {
     });
     const scanner = createScanner({
       configuration,
-      repository: createLibraryRepository(database.connection),
+      repository: createLibraryRepository(database.orm),
       logger: createLogger(),
       probe: async (filename) => probeResult((await fs.stat(filename)).size),
       playlistCovers,
@@ -344,7 +344,7 @@ describe("media scanner", () => {
     const probeCalls = new Map<string, number>();
     const scanner = createScanner({
       configuration,
-      repository: createLibraryRepository(database.connection),
+      repository: createLibraryRepository(database.orm),
       logger: createLogger(),
       probe: async (filename) => {
         const name = path.basename(filename);
@@ -441,7 +441,7 @@ describe("media scanner", () => {
     };
     const scanner = createScanner({
       configuration,
-      repository: createLibraryRepository(database.connection),
+      repository: createLibraryRepository(database.orm),
       logger,
       thumbnails,
       playlistCovers,
@@ -561,7 +561,7 @@ describe("media scanner", () => {
     let emitWatchEvent = (_filename: string): void => {};
     const scanner = createScanner({
       configuration,
-      repository: createLibraryRepository(database.connection),
+      repository: createLibraryRepository(database.orm),
       logger: createLogger(),
       watchDirectory: (_directory, _options, listener) => {
         emitWatchEvent = (filename) => listener("change", filename);
@@ -598,7 +598,7 @@ describe("media scanner", () => {
     await seedTestProfile(database);
     const scanner = createScanner({
       configuration,
-      repository: createLibraryRepository(database.connection),
+      repository: createLibraryRepository(database.orm),
       logger: createLogger(),
       watchDirectory: () => {
         throw new Error("Library watcher unavailable");
@@ -635,7 +635,7 @@ describe("media scanner", () => {
     const warn = vi.spyOn(logger, "warn");
     const scanner = createScanner({
       configuration,
-      repository: createLibraryRepository(database.connection),
+      repository: createLibraryRepository(database.orm),
       logger,
       watchDirectory: () => ({
         on(_event, listener) {

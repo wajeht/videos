@@ -1,6 +1,18 @@
-import type { Knex } from "knex";
+import { and, eq, inArray, isNull, notExists, notInArray, sql, type SQL } from "drizzle-orm";
+import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import { z } from "zod";
 
+import type { DatabaseConnection, DatabaseExecutor } from "../db/db.js";
+import {
+  authors,
+  chapters,
+  conversions,
+  playlistAuthors,
+  playlists,
+  playlistSections,
+  videoAuthors,
+  videos,
+} from "../db/schema.js";
 import type { LibrarySnapshot, PlaylistRecord, VideoRecord } from "./types.js";
 
 export interface RootEntryOrder {
@@ -18,38 +30,6 @@ export interface StoredRootEntry {
 export interface LibraryCounts {
   playlistCount: number;
   videoCount: number;
-}
-
-interface StoredVideoRow {
-  audio_codec: string | null;
-  browser_compatible: boolean | number;
-  container: string;
-  description: string;
-  duration_seconds: number;
-  id: string;
-  modified_at: string;
-  path: string;
-  playlist_id: string | null;
-  playlist_section_id: string | null;
-  size_bytes: number;
-  sort_order: number;
-  source_provider: string | null;
-  source_url: string | null;
-  tags_json: string;
-  title: string;
-  video_codec: string;
-}
-
-interface StoredPlaylistRow {
-  cover_path: string | null;
-  description: string;
-  id: string;
-  path: string;
-  sort_order: number;
-  source_provider: string | null;
-  source_url: string | null;
-  tags_json: string;
-  title: string;
 }
 
 const storedTagsSchema = z.array(z.string());
@@ -75,358 +55,378 @@ export interface LibraryRepository {
 }
 
 export function createLibraryRepository(
-  database: Knex,
+  database: DatabaseConnection,
   onLibraryStored: () => void = () => {},
 ): LibraryRepository {
   return {
     async synchronizeLibrary(snapshot) {
-      await database.transaction(async (transaction) => {
-        await upsertSnapshot(transaction, snapshot);
-        await reconcileSnapshotChildren(transaction, snapshot);
-        await deleteMissingRecords(transaction, "videos", [
-          ...snapshot.videos.map((video) => video.id),
-          ...snapshot.skippedVideoIds,
-        ]);
-        await deleteMissingRecords(
+      database.transaction((transaction) => {
+        upsertSnapshot(transaction, snapshot);
+        reconcileSnapshotChildren(transaction, snapshot);
+        deleteMissing(transaction, videos, videos.id, retainedVideoIds(snapshot));
+        deleteMissing(
           transaction,
-          "playlist_sections",
-          snapshot.playlistSections.map((section) => section.id),
+          playlistSections,
+          playlistSections.id,
+          ids(snapshot.playlistSections),
         );
-        await deleteMissingRecords(
-          transaction,
-          "playlists",
-          snapshot.playlists.map((playlist) => playlist.id),
-        );
-        await deleteOrphanAuthors(transaction);
+        deleteMissing(transaction, playlists, playlists.id, ids(snapshot.playlists));
+        deleteOrphanAuthors(transaction);
       });
       onLibraryStored();
     },
 
     async synchronizeEntries(snapshot, entryIds, rootOrder) {
       if (entryIds.length === 0) return;
-      await database.transaction(async (transaction) => {
-        await upsertSnapshot(transaction, snapshot);
+      database.transaction((transaction) => {
+        upsertSnapshot(transaction, snapshot);
 
-        for (const entry of rootOrder) {
-          const table = entry.kind === "playlist" ? "playlists" : "videos";
-          const query = transaction(table).where({ id: entry.id });
-          if (entry.kind === "video") query.whereNull("playlist_id");
-          await query.update({ sort_order: entry.sortOrder });
+        for (const { id, kind, sortOrder } of rootOrder) {
+          if (kind === "playlist") {
+            transaction
+              .update(playlists)
+              .set({ sort_order: sortOrder })
+              .where(eq(playlists.id, id))
+              .run();
+          } else {
+            transaction
+              .update(videos)
+              .set({ sort_order: sortOrder })
+              .where(and(eq(videos.id, id), isNull(videos.playlist_id)))
+              .run();
+          }
         }
 
-        await reconcileSnapshotChildren(transaction, snapshot);
+        reconcileSnapshotChildren(transaction, snapshot);
 
-        const retainedVideoIds = [
-          ...snapshot.videos.map((video) => video.id),
-          ...snapshot.skippedVideoIds,
-        ];
-        const playlistVideos = transaction("videos").whereIn("playlist_id", entryIds);
-        if (retainedVideoIds.length > 0) {
-          await playlistVideos.whereNotIn("id", retainedVideoIds).delete();
-        } else await playlistVideos.delete();
-
-        const standaloneVideos = transaction("videos")
-          .whereNull("playlist_id")
-          .whereIn("id", entryIds);
-        if (retainedVideoIds.length > 0) {
-          await standaloneVideos.whereNotIn("id", retainedVideoIds).delete();
-        } else await standaloneVideos.delete();
-
-        const retainedSectionIds = snapshot.playlistSections.map((section) => section.id);
-        const sections = transaction("playlist_sections").whereIn("playlist_id", entryIds);
-        if (retainedSectionIds.length > 0) {
-          await sections.whereNotIn("id", retainedSectionIds).delete();
-        } else await sections.delete();
-
-        const retainedPlaylistIds = snapshot.playlists.map((playlist) => playlist.id);
-        const playlists = transaction("playlists").whereIn("id", entryIds);
-        if (retainedPlaylistIds.length > 0) {
-          await playlists.whereNotIn("id", retainedPlaylistIds).delete();
-        } else await playlists.delete();
-
-        await deleteOrphanAuthors(transaction);
+        const videoIds = retainedVideoIds(snapshot);
+        deleteMissing(
+          transaction,
+          videos,
+          videos.id,
+          videoIds,
+          inArray(videos.playlist_id, entryIds),
+        );
+        deleteMissing(
+          transaction,
+          videos,
+          videos.id,
+          videoIds,
+          and(isNull(videos.playlist_id), inArray(videos.id, entryIds)),
+        );
+        deleteMissing(
+          transaction,
+          playlistSections,
+          playlistSections.id,
+          ids(snapshot.playlistSections),
+          inArray(playlistSections.playlist_id, entryIds),
+        );
+        deleteMissing(
+          transaction,
+          playlists,
+          playlists.id,
+          ids(snapshot.playlists),
+          inArray(playlists.id, entryIds),
+        );
+        deleteOrphanAuthors(transaction);
       });
       onLibraryStored();
     },
 
     async getRootEntries() {
-      const [playlists, videos] = await Promise.all([
-        database("playlists").select("id", "path"),
-        database("videos").whereNull("playlist_id").select("id", "path"),
-      ]);
+      const playlistEntries = database
+        .select({ id: playlists.id, path: playlists.path })
+        .from(playlists)
+        .all();
+      const videoEntries = database
+        .select({ id: videos.id, path: videos.path })
+        .from(videos)
+        .where(isNull(videos.playlist_id))
+        .all();
       return [
-        ...playlists.map((row) => ({
-          id: String(row.id),
-          kind: "playlist" as const,
-          path: String(row.path),
-        })),
-        ...videos.map((row) => ({
-          id: String(row.id),
-          kind: "video" as const,
-          path: String(row.path),
-        })),
+        ...playlistEntries.map((row) => ({ ...row, kind: "playlist" as const })),
+        ...videoEntries.map((row) => ({ ...row, kind: "video" as const })),
       ];
     },
 
     async getVideos(videoIds) {
-      const query = database<StoredVideoRow>("videos").select();
-      if (videoIds) query.whereIn("id", videoIds);
-      const rows = await query;
-      return rows.map(videoRecord);
+      return database
+        .select()
+        .from(videos)
+        .where(videoIds && inArray(videos.id, videoIds))
+        .all()
+        .map(videoRecord);
     },
 
     async getPlaylistCover(playlistId) {
-      return database("playlists")
-        .where({ id: playlistId })
-        .select(
-          "id",
-          "cover_path",
-          database.raw(
-            "(SELECT id FROM videos WHERE playlist_id = playlists.id ORDER BY sort_order LIMIT 1) AS first_video_id",
-          ),
-        )
-        .first();
+      return database
+        .select({
+          id: playlists.id,
+          cover_path: playlists.cover_path,
+          first_video_id: sql<
+            string | null
+          >`(SELECT id FROM videos WHERE playlist_id = playlists.id ORDER BY sort_order LIMIT 1)`,
+        })
+        .from(playlists)
+        .where(eq(playlists.id, playlistId))
+        .get();
     },
+
     async getPlaylists() {
-      const rows = await database<StoredPlaylistRow>("playlists").select();
-      return rows.map(playlistRecord);
+      return database.select().from(playlists).all().map(playlistRecord);
     },
 
     async getVideo(videoId) {
-      const row = await database<StoredVideoRow>("videos").where({ id: videoId }).first();
-      return row ? videoRecord(row) : undefined;
+      const row = database.select().from(videos).where(eq(videos.id, videoId)).get();
+      return row && videoRecord(row);
     },
 
     async getChapters(videoIds) {
-      const query = database("chapters").select("video_id", "start_seconds", "sort_order");
-      if (videoIds) query.whereIn("video_id", videoIds);
-      const rows = await query;
-      return rows.map((row) => ({
-        videoId: String(row.video_id),
-        startSeconds: Number(row.start_seconds),
-        sortOrder: Number(row.sort_order),
-      }));
+      return database
+        .select({
+          videoId: chapters.video_id,
+          startSeconds: chapters.start_seconds,
+          sortOrder: chapters.sort_order,
+        })
+        .from(chapters)
+        .where(videoIds && inArray(chapters.video_id, videoIds))
+        .all();
     },
 
     async getLibraryCounts() {
-      const [playlists, videos] = await Promise.all([
-        database("playlists").count<{ count: number }[]>({ count: "id" }).first(),
-        database("videos").count<{ count: number }[]>({ count: "id" }).first(),
-      ]);
       return {
-        playlistCount: Number(playlists?.count ?? 0),
-        videoCount: Number(videos?.count ?? 0),
+        playlistCount: await database.$count(playlists),
+        videoCount: await database.$count(videos),
       };
     },
   };
 }
 
-function playlistRecord(row: StoredPlaylistRow): PlaylistRecord {
+function playlistRecord(row: typeof playlists.$inferSelect): PlaylistRecord {
   return {
-    id: String(row.id),
-    path: String(row.path),
-    title: String(row.title),
-    description: String(row.description),
+    id: row.id,
+    path: row.path,
+    title: row.title,
+    description: row.description,
     tags: storedTagsSchema.parse(JSON.parse(row.tags_json)),
-    coverPath: row.cover_path === null ? null : String(row.cover_path),
-    sourceProvider: row.source_provider === null ? null : String(row.source_provider),
-    sourceUrl: row.source_url === null ? null : String(row.source_url),
-    sortOrder: Number(row.sort_order),
+    coverPath: row.cover_path,
+    sourceProvider: row.source_provider,
+    sourceUrl: row.source_url,
+    sortOrder: row.sort_order,
   };
 }
 
-function videoRecord(row: StoredVideoRow): VideoRecord {
+function videoRecord(row: typeof videos.$inferSelect): VideoRecord {
   return {
-    id: String(row.id),
-    path: String(row.path),
-    playlistId: row.playlist_id === null ? null : String(row.playlist_id),
-    playlistSectionId: row.playlist_section_id === null ? null : String(row.playlist_section_id),
-    title: String(row.title),
-    description: String(row.description),
+    id: row.id,
+    path: row.path,
+    playlistId: row.playlist_id,
+    playlistSectionId: row.playlist_section_id,
+    title: row.title,
+    description: row.description,
     tags: storedTagsSchema.parse(JSON.parse(row.tags_json)),
-    sourceProvider: row.source_provider === null ? null : String(row.source_provider),
-    sourceUrl: row.source_url === null ? null : String(row.source_url),
-    sortOrder: Number(row.sort_order),
-    durationSeconds: Number(row.duration_seconds),
-    sizeBytes: Number(row.size_bytes),
-    container: String(row.container),
-    videoCodec: String(row.video_codec),
-    audioCodec: row.audio_codec === null ? null : String(row.audio_codec),
-    browserCompatible: Boolean(row.browser_compatible),
-    modifiedAt: String(row.modified_at),
+    sourceProvider: row.source_provider,
+    sourceUrl: row.source_url,
+    sortOrder: row.sort_order,
+    durationSeconds: row.duration_seconds,
+    sizeBytes: row.size_bytes,
+    container: row.container,
+    videoCodec: row.video_codec,
+    audioCodec: row.audio_codec,
+    browserCompatible: row.browser_compatible,
+    modifiedAt: row.modified_at,
   };
 }
 
-async function upsertSnapshot(
-  transaction: Knex.Transaction,
-  snapshot: LibrarySnapshot,
-): Promise<void> {
+function ids(records: Array<{ id: string }>): string[] {
+  return records.map((record) => record.id);
+}
+
+function retainedVideoIds(snapshot: LibrarySnapshot): string[] {
+  return [...ids(snapshot.videos), ...snapshot.skippedVideoIds];
+}
+
+function upsertSnapshot(transaction: DatabaseExecutor, snapshot: LibrarySnapshot): void {
   for (const playlist of snapshot.playlists) {
-    await transaction("playlists")
-      .insert({
-        id: playlist.id,
-        path: playlist.path,
-        title: playlist.title,
-        description: playlist.description,
-        tags_json: JSON.stringify(playlist.tags),
-        cover_path: playlist.coverPath,
-        source_provider: playlist.sourceProvider,
-        source_url: playlist.sourceUrl,
-        sort_order: playlist.sortOrder,
-      })
-      .onConflict("id")
-      .merge();
+    const row = {
+      path: playlist.path,
+      title: playlist.title,
+      description: playlist.description,
+      tags_json: JSON.stringify(playlist.tags),
+      cover_path: playlist.coverPath,
+      source_provider: playlist.sourceProvider,
+      source_url: playlist.sourceUrl,
+      sort_order: playlist.sortOrder,
+    };
+    transaction
+      .insert(playlists)
+      .values({ id: playlist.id, ...row })
+      .onConflictDoUpdate({ target: playlists.id, set: row })
+      .run();
   }
 
   for (const section of snapshot.playlistSections) {
-    await transaction("playlist_sections")
-      .insert({
-        id: section.id,
-        playlist_id: section.playlistId,
-        path: section.path,
-        title: section.title,
-        sort_order: section.sortOrder,
-      })
-      .onConflict("id")
-      .merge();
+    const row = {
+      playlist_id: section.playlistId,
+      path: section.path,
+      title: section.title,
+      sort_order: section.sortOrder,
+    };
+    transaction
+      .insert(playlistSections)
+      .values({ id: section.id, ...row })
+      .onConflictDoUpdate({ target: playlistSections.id, set: row })
+      .run();
   }
 
   for (const video of snapshot.videos) {
-    const existing = await transaction("videos")
-      .where({ id: video.id })
-      .select("modified_at", "size_bytes")
-      .first();
+    const existing = transaction
+      .select({ modifiedAt: videos.modified_at, sizeBytes: videos.size_bytes })
+      .from(videos)
+      .where(eq(videos.id, video.id))
+      .get();
     if (
       existing &&
-      (existing.modified_at !== video.modifiedAt || Number(existing.size_bytes) !== video.sizeBytes)
+      (existing.modifiedAt !== video.modifiedAt || existing.sizeBytes !== video.sizeBytes)
     ) {
-      await transaction("conversions").where({ video_id: video.id }).delete();
+      transaction.delete(conversions).where(eq(conversions.video_id, video.id)).run();
     }
-    await transaction("videos")
-      .insert({
-        id: video.id,
-        path: video.path,
-        playlist_id: video.playlistId,
-        playlist_section_id: video.playlistSectionId,
-        title: video.title,
-        description: video.description,
-        tags_json: JSON.stringify(video.tags),
-        source_provider: video.sourceProvider,
-        source_url: video.sourceUrl,
-        sort_order: video.sortOrder,
-        duration_seconds: video.durationSeconds,
-        size_bytes: video.sizeBytes,
-        container: video.container,
-        video_codec: video.videoCodec,
-        audio_codec: video.audioCodec,
-        browser_compatible: video.browserCompatible,
-        modified_at: video.modifiedAt,
-      })
-      .onConflict("id")
-      .merge();
+    const row = {
+      path: video.path,
+      playlist_id: video.playlistId,
+      playlist_section_id: video.playlistSectionId,
+      title: video.title,
+      description: video.description,
+      tags_json: JSON.stringify(video.tags),
+      source_provider: video.sourceProvider,
+      source_url: video.sourceUrl,
+      sort_order: video.sortOrder,
+      duration_seconds: video.durationSeconds,
+      size_bytes: video.sizeBytes,
+      container: video.container,
+      video_codec: video.videoCodec,
+      audio_codec: video.audioCodec,
+      browser_compatible: video.browserCompatible,
+      modified_at: video.modifiedAt,
+    };
+    transaction
+      .insert(videos)
+      .values({ id: video.id, ...row })
+      .onConflictDoUpdate({ target: videos.id, set: row })
+      .run();
   }
 
   for (const author of snapshot.authors) {
-    await transaction("authors")
-      .insert({ id: author.id, name: author.name, normalized_name: author.normalizedName })
-      .onConflict("normalized_name")
-      .merge({ name: author.name });
+    transaction
+      .insert(authors)
+      .values({ id: author.id, name: author.name, normalized_name: author.normalizedName })
+      .onConflictDoUpdate({ target: authors.normalized_name, set: { name: author.name } })
+      .run();
   }
 
-  for (const relation of snapshot.playlistAuthors) {
-    await transaction("playlist_authors")
-      .insert({
-        playlist_id: relation.playlistId,
-        author_id: relation.authorId,
-        sort_order: relation.sortOrder,
+  for (const { playlistId, authorId, sortOrder } of snapshot.playlistAuthors) {
+    transaction
+      .insert(playlistAuthors)
+      .values({ playlist_id: playlistId, author_id: authorId, sort_order: sortOrder })
+      .onConflictDoUpdate({
+        target: [playlistAuthors.playlist_id, playlistAuthors.author_id],
+        set: { sort_order: sortOrder },
       })
-      .onConflict(["playlist_id", "author_id"])
-      .merge({ sort_order: relation.sortOrder });
+      .run();
   }
 
-  for (const relation of snapshot.videoAuthors) {
-    await transaction("video_authors")
-      .insert({
-        video_id: relation.videoId,
-        author_id: relation.authorId,
-        sort_order: relation.sortOrder,
+  for (const { videoId, authorId, sortOrder } of snapshot.videoAuthors) {
+    transaction
+      .insert(videoAuthors)
+      .values({ video_id: videoId, author_id: authorId, sort_order: sortOrder })
+      .onConflictDoUpdate({
+        target: [videoAuthors.video_id, videoAuthors.author_id],
+        set: { sort_order: sortOrder },
       })
-      .onConflict(["video_id", "author_id"])
-      .merge({ sort_order: relation.sortOrder });
+      .run();
   }
 
   for (const chapter of snapshot.chapters) {
-    await transaction("chapters")
-      .insert({
-        id: chapter.id,
-        video_id: chapter.videoId,
-        title: chapter.title,
-        start_seconds: chapter.startSeconds,
-        sort_order: chapter.sortOrder,
-      })
-      .onConflict("id")
-      .merge();
+    const row = {
+      video_id: chapter.videoId,
+      title: chapter.title,
+      start_seconds: chapter.startSeconds,
+      sort_order: chapter.sortOrder,
+    };
+    transaction
+      .insert(chapters)
+      .values({ id: chapter.id, ...row })
+      .onConflictDoUpdate({ target: chapters.id, set: row })
+      .run();
   }
 }
 
-async function reconcileSnapshotChildren(
-  transaction: Knex.Transaction,
-  snapshot: LibrarySnapshot,
-): Promise<void> {
-  const chapterIdsByVideo = new Map<string, string[]>();
-  for (const chapter of snapshot.chapters) {
-    const ids = chapterIdsByVideo.get(chapter.videoId) ?? [];
-    ids.push(chapter.id);
-    chapterIdsByVideo.set(chapter.videoId, ids);
-  }
+function reconcileSnapshotChildren(transaction: DatabaseExecutor, snapshot: LibrarySnapshot): void {
+  const chaptersByVideo = Map.groupBy(snapshot.chapters, (chapter) => chapter.videoId);
+  const authorsByVideo = Map.groupBy(snapshot.videoAuthors, (relation) => relation.videoId);
+  const authorsByPlaylist = Map.groupBy(
+    snapshot.playlistAuthors,
+    (relation) => relation.playlistId,
+  );
   for (const video of snapshot.videos) {
-    await deleteMissingWhere(
-      transaction("chapters").where({ video_id: video.id }),
-      chapterIdsByVideo.get(video.id) ?? [],
+    deleteMissing(
+      transaction,
+      chapters,
+      chapters.id,
+      ids(chaptersByVideo.get(video.id) ?? []),
+      eq(chapters.video_id, video.id),
     );
-    await deleteMissingWhere(
-      transaction("video_authors").where({ video_id: video.id }),
-      snapshot.videoAuthors
-        .filter((relation) => relation.videoId === video.id)
-        .map((relation) => relation.authorId),
-      "author_id",
+    deleteMissing(
+      transaction,
+      videoAuthors,
+      videoAuthors.author_id,
+      (authorsByVideo.get(video.id) ?? []).map((relation) => relation.authorId),
+      eq(videoAuthors.video_id, video.id),
     );
   }
   for (const playlist of snapshot.playlists) {
-    await deleteMissingWhere(
-      transaction("playlist_authors").where({ playlist_id: playlist.id }),
-      snapshot.playlistAuthors
-        .filter((relation) => relation.playlistId === playlist.id)
-        .map((relation) => relation.authorId),
-      "author_id",
+    deleteMissing(
+      transaction,
+      playlistAuthors,
+      playlistAuthors.author_id,
+      (authorsByPlaylist.get(playlist.id) ?? []).map((relation) => relation.authorId),
+      eq(playlistAuthors.playlist_id, playlist.id),
     );
   }
 }
 
-async function deleteMissingWhere(
-  query: Knex.QueryBuilder,
-  ids: string[],
-  column = "id",
-): Promise<void> {
-  if (ids.length > 0) await query.whereNotIn(column, ids).delete();
-  else await query.delete();
+/** Deletes the rows in `scope`, or in the whole table, whose column is not a retained value. */
+function deleteMissing(
+  transaction: DatabaseExecutor,
+  table: SQLiteTable,
+  column: SQLiteColumn,
+  retained: string[],
+  scope?: SQL,
+): void {
+  transaction
+    .delete(table)
+    .where(and(scope, notInArray(column, retained)))
+    .run();
 }
 
-async function deleteMissingRecords(
-  transaction: Knex.Transaction,
-  table: "playlists" | "playlist_sections" | "videos",
-  ids: string[],
-): Promise<void> {
-  await deleteMissingWhere(transaction(table), ids);
-}
-
-async function deleteOrphanAuthors(transaction: Knex.Transaction): Promise<void> {
-  await transaction("authors")
-    .whereNotExists(
-      transaction("playlist_authors").select(1).whereRaw("playlist_authors.author_id = authors.id"),
+function deleteOrphanAuthors(transaction: DatabaseExecutor): void {
+  transaction
+    .delete(authors)
+    .where(
+      and(
+        notExists(
+          transaction
+            .select({ id: playlistAuthors.author_id })
+            .from(playlistAuthors)
+            .where(eq(playlistAuthors.author_id, authors.id)),
+        ),
+        notExists(
+          transaction
+            .select({ id: videoAuthors.author_id })
+            .from(videoAuthors)
+            .where(eq(videoAuthors.author_id, authors.id)),
+        ),
+      ),
     )
-    .whereNotExists(
-      transaction("video_authors").select(1).whereRaw("video_authors.author_id = authors.id"),
-    )
-    .delete();
+    .run();
 }

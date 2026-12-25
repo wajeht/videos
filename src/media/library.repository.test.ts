@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it, vi } from "bun:test";
 
 import * as tables from "../db/schema.js";
 import type { Database } from "../db/db.js";
@@ -77,24 +77,22 @@ function snapshot(videos = [video("video-a", 0), video("video-b", 1)]): LibraryS
 describe("library repository", () => {
   it("reconciles chapters with one bounded delete query per video", async () => {
     const library = snapshot();
-    const chapterDeletes: Array<{ bindings: readonly unknown[]; sql: string }> = [];
-    database.connection.on("query", (query: { bindings?: readonly unknown[]; sql: string }) => {
-      if (/^delete from [`"]?chapters/.test(query.sql)) {
-        chapterDeletes.push({ bindings: query.bindings ?? [], sql: query.sql });
-      }
-    });
+    const prepare = vi.spyOn(database.sqlite, "prepare");
 
-    await createLibraryRepository(database.connection).synchronizeLibrary(library);
+    await createLibraryRepository(database.orm).synchronizeLibrary(library);
 
+    const chapterDeletes = prepare.mock.calls
+      .map(([sql]) => sql)
+      .filter((sql) => sql.startsWith('delete from "chapters"'));
     expect(chapterDeletes).toHaveLength(2);
-    expect(chapterDeletes.every((query) => query.bindings.length === 3)).toBe(true);
+    expect(chapterDeletes.every((sql) => sql.split("?").length === 4)).toBe(true);
   });
 
   it("removes stale author relationships and orphaned authors", async () => {
     const library = snapshot([video("video-a", 0)]);
     library.authors.push({ id: "author", name: "Author", normalizedName: "author" });
     library.videoAuthors.push({ videoId: "video-a", authorId: "author", sortOrder: 0 });
-    const repository = createLibraryRepository(database.connection);
+    const repository = createLibraryRepository(database.orm);
     await repository.synchronizeLibrary(library);
 
     await repository.synchronizeLibrary(snapshot([video("video-a", 0)]));

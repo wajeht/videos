@@ -64,7 +64,7 @@ async function librarySummary() {
 
 describe("library catalog", () => {
   it("reuses shared library queries until a scan stores new data", async () => {
-    const scanner = createLibraryRepository(database.connection, () => catalog.invalidate());
+    const scanner = createLibraryRepository(database.orm, () => catalog.invalidate());
     await scanner.synchronizeLibrary(snapshot([video("a", "Closed Guard", ["Bottom"])]));
     const before = { count: 1, found: ["Closed Guard"], tags: ["Bottom"] };
     await expect(librarySummary()).resolves.toEqual(before);

@@ -61,7 +61,7 @@ async function createFixture(executor: ConversionExecutor) {
       modified_at: now,
     });
   }
-  const library = createLibraryRepository(database.connection);
+  const library = createLibraryRepository(database.orm);
   const repository = createConversionRepository(database.orm);
   const manager = createConversionManager({
     repository,
