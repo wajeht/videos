@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { watch } from "node:fs";
 import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
@@ -85,7 +84,7 @@ interface BuiltLibrarySnapshot {
 }
 
 function identifier(value: string): string {
-  return createHash("sha256").update(value).digest("hex").slice(0, 24);
+  return Bun.CryptoHasher.hash("sha256", value, "hex").slice(0, 24);
 }
 
 export function createScanner({

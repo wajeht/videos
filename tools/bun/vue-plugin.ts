@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import path from "node:path";
 
 import type { BunPlugin } from "bun";
@@ -15,7 +14,7 @@ export interface VuePluginOptions {
 
 function componentId(filename: string): string {
   const relative = path.relative(process.cwd(), filename);
-  return createHash("sha256").update(relative).digest("hex").slice(0, 8);
+  return Bun.CryptoHasher.hash("sha256", relative, "hex").slice(0, 8);
 }
 
 async function parseComponent(filename: string) {

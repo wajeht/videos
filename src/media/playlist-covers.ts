@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -221,11 +220,11 @@ export function createPlaylistCoverCache({
     sizeBytes: number,
   ): Promise<void> {
     const playlistDirectory = playlistCoverDirectory(directory, playlist.id);
-    const stagingDirectory = path.join(playlistDirectory, `.staging-${randomUUID()}`);
+    const stagingDirectory = path.join(playlistDirectory, `.staging-${crypto.randomUUID()}`);
     const previousRevision = metas.get(playlist.id)?.revision;
     const revision = Math.max(Date.now(), (previousRevision ?? 0) + 1);
     const publishedDirectory = revisionDirectory(directory, playlist.id, revision);
-    const temporaryMeta = path.join(playlistDirectory, `.current-${randomUUID()}.json`);
+    const temporaryMeta = path.join(playlistDirectory, `.current-${crypto.randomUUID()}.json`);
     let published = false;
     await fs.mkdir(stagingDirectory, { recursive: true });
     try {

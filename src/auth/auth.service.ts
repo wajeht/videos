@@ -1,5 +1,5 @@
 import { profilePasswordSchema } from "../profiles/profiles.schema.js";
-import crypto from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 
 import type { Configuration } from "../config.js";
 import type { AttemptReservation, AuthRepository } from "./auth.repository.js";
@@ -42,17 +42,17 @@ function hasValidPasswordLength(password: string): boolean {
 }
 
 function isSecurelyEqual(left: string, right: string): boolean {
-  const leftHash = crypto.createHash("sha256").update(left).digest();
-  const rightHash = crypto.createHash("sha256").update(right).digest();
-  return crypto.timingSafeEqual(leftHash, rightHash);
+  const leftHash = Bun.CryptoHasher.hash("sha256", left);
+  const rightHash = Bun.CryptoHasher.hash("sha256", right);
+  return timingSafeEqual(leftHash, rightHash);
 }
 
 function sessionKey(value: string): string {
-  return crypto.createHash("sha256").update(value).digest("hex");
+  return Bun.CryptoHasher.hash("sha256", value, "hex");
 }
 
 function newSession(now: number) {
-  const token = crypto.randomBytes(32).toString("hex");
+  const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
   return {
     token,
     session: {

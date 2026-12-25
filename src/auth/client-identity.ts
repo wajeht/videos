@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { BlockList, isIP } from "node:net";
 
 import type { Context } from "hono";
@@ -51,8 +50,7 @@ function clientAddress(c: Context, configuration: Configuration): string {
 }
 
 export function clientKey(c: Context, configuration: Configuration): string {
-  return crypto
-    .createHmac("sha256", configuration.auth.sessionSecret)
+  return new Bun.CryptoHasher("sha256", configuration.auth.sessionSecret)
     .update(clientAddress(c, configuration))
     .digest("hex");
 }

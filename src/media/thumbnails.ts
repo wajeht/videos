@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -353,11 +352,11 @@ export function createThumbnailCache({
   ): Promise<number> {
     const source = await resolveContainedPath(configuration.media.videosDirectory, video.path);
     const videoDirectory = videoThumbnailDirectory(directory, video.id);
-    const stagingDirectory = path.join(videoDirectory, `.staging-${randomUUID()}`);
+    const stagingDirectory = path.join(videoDirectory, `.staging-${crypto.randomUUID()}`);
     const previousRevision = metas.get(video.id)?.revision;
     const revision = Math.max(Date.now(), (previousRevision ?? 0) + 1);
     const publishedDirectory = revisionDirectory(directory, video.id, revision);
-    const temporaryMeta = path.join(videoDirectory, `.current-${randomUUID()}.json`);
+    const temporaryMeta = path.join(videoDirectory, `.current-${crypto.randomUUID()}.json`);
     let published = false;
     await fs.mkdir(stagingDirectory, { recursive: true });
     try {

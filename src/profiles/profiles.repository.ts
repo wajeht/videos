@@ -1,5 +1,3 @@
-import crypto from "node:crypto";
-
 import { and, eq, lte, max } from "drizzle-orm";
 
 import type { DatabaseConnection, DatabaseExecutor } from "../db/db.js";
@@ -136,7 +134,7 @@ export function createProfilesRepository(database: DatabaseConnection) {
           .update(authSessions)
           .set({
             profile_id: profile.id,
-            profile_selection_key: crypto.randomBytes(24).toString("hex"),
+            profile_selection_key: crypto.getRandomValues(new Uint8Array(24)).toHex(),
           })
           .where(eq(authSessions.session_key, sessionKey))
           .returning({ key: authSessions.session_key })
