@@ -1,10 +1,12 @@
 {
-  "extends": "../../tsconfig.client.json",
+  "extends": "../../tsconfig.json",
   "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "paths": {
       "@/*": ["./*"]
     }
   },
-  "include": ["**/*.ts", "**/*.vue", "../app.ts"],
-  "exclude": ["**/*.browser.test.ts"]
+  "contentMappers": [{ "package": "@vue/content-mapper", "extensions": [".vue"] }],
+  "include": ["**/*.ts", "**/*.vue"],
+  "exclude": []
 }

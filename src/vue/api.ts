@@ -122,7 +122,12 @@ export function isLibraryResourceNotFound(cause: unknown): cause is ApiError {
   return cause instanceof ApiError && (cause.status === 400 || cause.status === 404);
 }
 
-export async function expectJson<T>(response: Response, notifyUnauthorized = false): Promise<T> {
+type JsonResponse = Pick<Response, "json" | "ok" | "status">;
+
+export async function expectJson<T>(
+  response: JsonResponse,
+  notifyUnauthorized = false,
+): Promise<T> {
   const body: unknown = await response.json();
   if (!response.ok) {
     if (notifyUnauthorized && response.status === 401 && "window" in globalThis) {
@@ -141,7 +146,7 @@ export async function expectJson<T>(response: Response, notifyUnauthorized = fal
   return body as T;
 }
 
-export function expectProtectedJson<T>(response: Response): Promise<T> {
+export function expectProtectedJson<T>(response: JsonResponse): Promise<T> {
   return expectJson<T>(response, true);
 }
 

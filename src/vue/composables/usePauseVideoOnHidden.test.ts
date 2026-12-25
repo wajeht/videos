@@ -59,17 +59,14 @@ describe("usePauseVideoOnHidden", () => {
   it.each([
     {
       name: "iPhone",
-      platform: "iPhone",
       userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)",
     },
     {
       name: "Android",
-      platform: "Linux armv8l",
       userAgent: "Mozilla/5.0 (Linux; Android 16; Pixel 10)",
     },
-  ])("keeps video playing when $name becomes hidden", ({ platform, userAgent }) => {
+  ])("keeps video playing when $name becomes hidden", ({ userAgent }) => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
-    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
     const { pause, wrapper } = mountVideo();
 
     document.dispatchEvent(new Event("visibilitychange"));
