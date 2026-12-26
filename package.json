@@ -25,7 +25,7 @@
   "dependencies": {
     "@hono/bun": "1.0.3",
     "@hono/zod-validator": "0.9.2",
-    "@tanstack/vue-query": "5.108.9",
+    "@tanstack/vue-query": "5.108.10",
     "drizzle-orm": "0.45.4",
     "hls.js": "1.7.5",
     "hono": "5.0.3",
