@@ -35,7 +35,7 @@
   },
   "devDependencies": {
     "@hono/cli": "1.0.1",
-    "@oxlint/plugins": "1.99.0",
+    "@oxlint/plugins": "1.100.0",
     "@playwright/test": "1.66.1",
     "@tailwindcss/node": "4.3.5",
     "@tailwindcss/oxide": "4.3.5",
