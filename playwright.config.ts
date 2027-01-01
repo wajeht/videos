@@ -16,7 +16,7 @@ export default defineConfig({
   testDir: "src/vue",
   testMatch: "**/*.browser.test.ts",
   fullyParallel: false,
-  workers: 1,
+  workers: 4,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? "github" : "list",
   use: {
@@ -40,7 +40,15 @@ export default defineConfig({
   },
   projects: [
     {
+      // Runs first on a clean data dir to test first-time admin profile setup.
+      name: "setup",
+      testMatch: "**/profiles.browser.test.ts",
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
       name: "chromium",
+      testIgnore: "**/profiles.browser.test.ts",
+      dependencies: ["setup"],
       use: { ...devices["Desktop Chrome"] },
     },
   ],
